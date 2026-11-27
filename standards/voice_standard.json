@@ -3,6 +3,19 @@
   "join_multi_shot_sentences": true,
   "sample_rate_hz_min": 24000,
   "speed_multiplier_range": [1.10, 1.35],
+  "elevenlabs_tag_hygiene": {
+    "tag_capable_models": ["eleven_v3", "eleven_v4"],
+    "zero_tag_models": ["eleven_multilingual_v2", "eleven_turbo_v2_5", "eleven_flash_v2_5"],
+    "max_tags_per_line": 2,
+    "allowed_vocal_tags": [
+      "matter-of-fact", "curious", "playful", "serious", "tense",
+      "ominous", "warm", "deadpan", "whispers", "whispering",
+      "sheepish", "amused", "proud", "excited", "urgent",
+      "sighs", "chuckles", "laughs softly", "yawns", "pause"
+    ],
+    "forbid_speed_tag_with": ["whispers", "whispering", "yawns", "sighs", "laughs", "chuckles"],
+    "banned_stage_tags": ["standing", "walking", "running", "grinning", "smiling", "pointing", "looking", "nodding"]
+  },
   "dsp": {
     "highpass_hz": 85,
     "presence_boost_db_at_3500hz": 3.0,

@@ -195,6 +195,31 @@ def lint_script(ep_root: Path) -> dict[str, Any]:
     if any(p in last_text for p in ("and that's when i learned", "the moral is", "bài học rút ra là")):
         issues.append(_issue("SC-10", "Last line contains banned preachy moral lecture."))
 
+    # VO-07 (checked at script stage too so bad ElevenLabs tags never burn TTS credits!):
+    tag_cfg = stds["voice"].get("elevenlabs_tag_hygiene") or {}
+    tts_model = str(data.get("tts_model") or "eleven_multilingual_v2")
+    zero_models = set(tag_cfg.get("zero_tag_models") or [])
+    banned_stage = set(tag_cfg.get("banned_stage_tags") or [])
+    no_speed_with = set(tag_cfg.get("forbid_speed_tag_with") or [])
+    for idx, ln in enumerate(lines):
+        raw_tts = str(ln.get("tts_text") or ln.get("text") or "")
+        tags = [m.strip("[]").strip() for m in re.findall(r"\[[^\]]+\]", raw_tts)]
+        if not tags:
+            continue
+        if tts_model in zero_models and ln.get("tts_text") is not None:
+            issues.append(_issue("VO-07", f"Line #{idx + 1} has [{tags[0]}] in tts_text with model '{tts_model}' (v2/v2.5 reads tags aloud or warps prosody!)."))
+        if len(tags) > int(tag_cfg.get("max_tags_per_line", 2)):
+            issues.append(_issue("VO-07", f"Line #{idx + 1} stacks {len(tags)} [tags] (max 2) — causes unnatural ElevenLabs overacting."))
+        low_tags = [t.lower() for t in tags]
+        for t in tags:
+            if any(ord(ch) > 127 for ch in t):
+                issues.append(_issue("VO-07", f"Line #{idx + 1} has non-ASCII/Vietnamese tag '[{t}]' — breaks ElevenLabs v3/v4 tones; use short English vocal tags."))
+        for lt in low_tags:
+            if any(bs in lt for bs in banned_stage):
+                issues.append(_issue("VO-07", f"Line #{idx + 1} uses physical stage direction '[{lt}]' instead of vocal delivery cue."))
+        if any(s in " ".join(low_tags) for s in ("speaking quickly", "fast")) and any(ns in " ".join(low_tags) for ns in no_speed_with):
+            issues.append(_issue("VO-07", f"Line #{idx + 1} combines speed tag with whisper/yawn/sigh/laugh — causes robotic time-warp artifacts."))
+
     return _save_report(ep_root, DOMAIN_REPORT_FILE["script"], "script", issues, {"line_count": len(lines), "token_count": len(tokens), "emph_count": emph_count})
 
 

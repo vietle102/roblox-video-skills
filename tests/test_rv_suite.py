@@ -159,6 +159,7 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
                 lines.append({"id": idx, "knot": "K1_RULE_HOOK", "speaker": "narrator", "text": txt})
             script_obj = {
                 "title": "Thị Trấn Nói Dối Cao Kêu",
+                "tts_model": "eleven_v3",
                 "rule_mechanic": {"cause": "Nói dối", "physical_effect": "Cao thêm 30cm", "visual_at_1_5s": "Đụng quạt trần lớp học"},
                 "knots": [{"id": k} for k in ("K1_RULE_HOOK", "K2_HANDICAP_AND_PLANTS", "K3_ESCALATING_FAILURES", "K4_RULE_HACK_AND_COST", "K5_CALLBACK_AND_CTA")],
                 "planted_clues": [
@@ -169,6 +170,13 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
                 "rule_hack": {"mechanism": "Dụ kẻ phản diện chối tội ngay dưới cổng đá thấp", "uses_external_magic": False},
                 "lines": lines,
             }
+            # VO-07: Bad ElevenLabs tags ([hốt hoảng] Vietnamese tag & [speaking quickly][whispers] collision) MUST FAIL!
+            bad_script = dict(script_obj, lines=[dict(lines[0], tts_text="[hốt hoảng] [speaking quickly] [whispers] " + lines[0]["text"]), *lines[1:]])
+            (ep / "script.json").write_text(json.dumps(bad_script, ensure_ascii=False, indent=2), encoding="utf-8")
+            rc_vo07, vo07_rep = run_cli(ep, "ci", "script")
+            self.assertNotEqual(rc_vo07, 0)
+            self.assertTrue(any(i["code"] == "VO-07" for i in vo07_rep["data"]["issues"]))
+
             (ep / "script.json").write_text(json.dumps(script_obj, ensure_ascii=False, indent=2), encoding="utf-8")
             rc_sc, sc_rep = run_cli(ep, "ci", "script")
             self.assertEqual(rc_sc, 0, json.dumps(sc_rep))
