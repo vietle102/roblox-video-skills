@@ -1,0 +1,15 @@
+{
+  "name": "roblox-video-skills",
+  "displayName": "Roblox Video Skills",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg",
+  "description": "Anti-bypass 7-gate production suite for viral 9:16 Roblox Studio story shorts ('In This Town / O Thi Tran Nay') — authentic Future ShadowMap lighting, Creator Store kit sanitization, SurfaceGui 400 PPS faces, Catmull-Rom player-camera + 90-degree 60fps real-time capture, hash-chained role logs (LG-01..12), rv_cli.py domain CI, and PreToolUse hooks.",
+  "suggestedPrompts": [
+    "Scaffold a new Roblox Short episode with tools/new_episode.py and pitch 5 'In This Town' premises",
+    "Run rv_cli.py status and audit the next verification gate for this Roblox episode",
+    "Validate world, Future lighting, and 90-degree camera shotlist rules with rv_cli.py ci"
+  ],
+  "author": {
+    "name": "Roblox Video Skills Suite"
+  }
+}

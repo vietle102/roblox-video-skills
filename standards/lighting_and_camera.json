@@ -1,0 +1,47 @@
+{
+  "studio_place_invariants": {
+    "lighting_technology_token": 4,
+    "lighting_technology_name": "Future",
+    "avatar_joint_upgrade_token": 1,
+    "avatar_joint_upgrade_name": "Disabled",
+    "streaming_enabled": false,
+    "character_auto_loads": false,
+    "edit_quality_level": 21,
+    "depth_of_field_enabled": false
+  },
+  "lighting_corridors": {
+    "bloom_threshold_min": 2.0,
+    "saturation_range": [0.05, 0.30],
+    "night_cam_fill_brightness_min": 0.40,
+    "snow_exposure_max": -0.25,
+    "max_color_correction_instances": 1,
+    "max_atmosphere_instances": 1
+  },
+  "cast_and_world_guards": {
+    "forbid_fabric_3d_clothing_boxes": true,
+    "forbid_weld_constraint_on_face_card": true,
+    "surface_gui_face_pixels_per_stud_min": 350,
+    "billboard_gui_always_on_top": false,
+    "billboard_gui_rolled_rotation_deg": 90,
+    "strip_creator_store_classes": [
+      "Script",
+      "LocalScript",
+      "ModuleScript",
+      "ClickDetector",
+      "ProximityPrompt",
+      "Sound"
+    ]
+  },
+  "camera_corridors": {
+    "base_fov_deg": [52.0, 70.0],
+    "closeup_fov_deg": [32.0, 46.0],
+    "insert_fov_deg": [35.0, 45.0],
+    "player_cam_height_studs": [6.5, 13.5],
+    "player_cam_pitch_deg": [-32.0, -12.0],
+    "vertical_roll_deg": 90.0,
+    "dutch_tilt_max_deg": 8.0,
+    "target_output_width": 1080,
+    "target_output_height": 1920,
+    "min_output_fps": 30
+  }
+}

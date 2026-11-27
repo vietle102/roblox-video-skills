@@ -1,0 +1,22 @@
+{
+  "master_clock_invariant": "trim_and_speed_before_whisper_alignment",
+  "join_multi_shot_sentences": true,
+  "sample_rate_hz_min": 24000,
+  "speed_multiplier_range": [1.10, 1.35],
+  "dsp": {
+    "highpass_hz": 85,
+    "presence_boost_db_at_3500hz": 3.0,
+    "peak_dbfs_target": -1.5
+  },
+  "profiles": {
+    "en_storyteller": {
+      "recommended": ["ElevenLabs Alex (yl2ZDV1MzN4HbQJbMihG)", "Fish Audio Roblox Rant (e0fbbf9e5123434fb77c7a7eeaacb312)", "Kokoro ONNX am_puck"],
+      "f0_hz_corridor": [165, 215],
+      "min_pitch_spread_semitones": 10.0
+    },
+    "vn_storyteller": {
+      "recommended": ["VieNeu-TTS v3 Turbo (Hai Dang)", "Approved Actor Voice Clone (44.1/48 kHz)"],
+      "speed_multiplier": [1.18, 1.32]
+    }
+  }
+}

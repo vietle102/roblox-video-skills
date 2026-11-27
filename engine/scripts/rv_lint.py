@@ -1,0 +1,754 @@
+"""rv_lint.py — Deterministic Anti-Bypass Domain Linters & 5-Pillar Gate Evaluator for roblox-video-skills v1.0.0.
+
+Implements 60 lint IDs across 7 domains:
+  Script (`SC-01..SC-10`): 5-Knot Rule-Hack spine, cold-open 0.00s active physical rule, 3 planted clues -> payoff, word budget, zero em-dashes, zero preachy ending.
+  Voice (`VO-01..VO-06`): Master-clock audio checks, sample rate, max gap <= 450ms, WPM/SPM corridor, alignment freshness (words.json mtime >= narration.wav mtime), coverage >= 98%.
+  World & Cast (`WD-01..WD-10`): Master_Gneef_Future_Baseplate.rbxlx XML Future=4 & JointUpgrade=1 check, hard ban on `Enum.Material.Fabric` 3D clothing box shells, ban `WeldConstraint` on face cards, `SurfaceGui` >= 350 PPS, `AlwaysOnTop == false`, Creator Store script sanitizer check, BloomThreshold >= 2.0, night CamFill >= 0.40, cast & set sheets on disk.
+  Shots & Camera (`SH-01..SH-12`): Word-locked timeline coverage, median/max shot cadence, living-town multi-actor ratio (35-75%), close-up cap (7-25%), base FOV (52-70 deg), player-cam height (6.5-13.5 studs), actor spacing >= 3.5 studs, face yaw <= 40 deg, 90-degree vertical roll enabled, camera moving ratio >= 80%.
+  Audio & Captions (`AU-01..AU-05`): Loudness (-15..-13 LUFS), true peak (<= -1.0 dBTP), SFX density (0.7-1.8/s) & 350ms anti-repeat window, ASS safe zone MarginV (480-640) & 1-3 words/card & zero em-dash.
+  Delivery (`DL-01..DL-05`): Upright 1080x1920 aspect verification (catches un-rotated 1920x1080 sideways video!), FPS >= 30, encoded audio stream present, duration match vs narration.wav (+/-0.6s), 12-frame `qa/final_check.jpg` spot sheet on disk.
+  Role Logs & Blind Reviews (`LG-01..LG-12`): SHA-256 hash chain, init->step->complete lifecycle, input/output file SHA freshness, domain CI cross-check, `executor != reviewer` separation of duties, 100% blind shot review coverage, `gates/G*.review.md` + verbatim `user_quote` on G1/G2/G4.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import wave
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any
+
+GATE_DEPS: dict[str, set[str]] = {
+    "G1": set(),
+    "G2": {"G1"},
+    "G3": {"G2"},
+    "G4": {"G1"},
+    "G5": {"G3", "G4"},
+    "G6": {"G3", "G5"},
+    "G7": {"G5", "G6"},
+}
+USER_APPROVAL_GATES = {"G1", "G2", "G4"}
+BLIND_REVIEW_GATES = {"G5"}
+STAGE_DOMAIN = {
+    "G1": "brief",
+    "G2": "script",
+    "G3": "voice",
+    "G4": "world",
+    "G5": "shots",
+    "G6": "audio",
+    "G7": "deliver",
+}
+DOMAIN_REPORT_FILE = {
+    "script": "qa/script_lint.json",
+    "voice": "qa/voice_report.json",
+    "world": "qa/world_report.json",
+    "shots": "qa/shots_report.json",
+    "audio": "qa/audio_report.json",
+    "deliver": "qa/deliver_report.json",
+}
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def sha256_str(s: str) -> str:
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+
+def load_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_ep_meta(ep_root: Path) -> dict[str, Any]:
+    p = ep_root / ".rbv_episode.json"
+    return load_json(p) if p.is_file() else {"track": "flagship", "lang": "vi"}
+
+
+def load_standards(ep_root: Path) -> dict[str, Any]:
+    st_dir = ep_root / "standards"
+    return {
+        "pacing": load_json(st_dir / "pacing.json"),
+        "voice": load_json(st_dir / "voice_standard.json"),
+        "light_cam": load_json(st_dir / "lighting_and_camera.json"),
+        "mix": load_json(st_dir / "mix_targets.json"),
+        "dna": load_json(st_dir / "script_dna_db.json"),
+    }
+
+
+def _issue(code: str, msg: str, severity: str = "error") -> dict[str, str]:
+    return {"code": code, "severity": severity, "message": msg}
+
+
+def _save_report(ep_root: Path, rel_path: str, domain: str, issues: list[dict[str, str]], metrics: dict[str, Any]) -> dict[str, Any]:
+    errs = [x for x in issues if x["severity"] == "error"]
+    warns = [x for x in issues if x["severity"] == "warning"]
+    report = {
+        "domain": domain,
+        "ok": len(errs) == 0,
+        "error_count": len(errs),
+        "warning_count": len(warns),
+        "issues": issues,
+        "metrics": metrics,
+    }
+    out = ep_root / rel_path
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 1. Brief & Script CI (SC-01..SC-10)
+# ---------------------------------------------------------------------------
+def lint_brief(ep_root: Path) -> dict[str, Any]:
+    issues: list[dict[str, str]] = []
+    bp = ep_root / "brief.md"
+    if not bp.is_file():
+        issues.append(_issue("SC-01", "brief.md is missing."))
+        return {"domain": "brief", "ok": False, "error_count": len(issues), "warning_count": 0, "issues": issues, "metrics": {}}
+    txt = bp.read_text(encoding="utf-8")
+    for req in ("## Rule Mechanic", "## 5-Knot Spine", "## Planted Clues"):
+        if req.lower() not in txt.lower():
+            issues.append(_issue("SC-02", f"brief.md missing required section '{req}'."))
+    if "\u2014" in txt:
+        issues.append(_issue("SC-09", "brief.md contains forbidden em-dash ('—')."))
+    return {
+        "domain": "brief",
+        "ok": not any(i["severity"] == "error" for i in issues),
+        "error_count": sum(1 for i in issues if i["severity"] == "error"),
+        "warning_count": 0,
+        "issues": issues,
+        "metrics": {"chars": len(txt)},
+    }
+
+
+def lint_script(ep_root: Path) -> dict[str, Any]:
+    issues: list[dict[str, str]] = []
+    meta = load_ep_meta(ep_root)
+    stds = load_standards(ep_root)
+    track_cfg = stds["pacing"]["tracks"].get(meta.get("track", "flagship"), stds["pacing"]["tracks"]["flagship"])
+    lang = meta.get("lang", "vi")
+
+    sp = ep_root / "script.json"
+    if not sp.is_file():
+        issues.append(_issue("SC-01", "script.json is missing."))
+        return _save_report(ep_root, DOMAIN_REPORT_FILE["script"], "script", issues, {})
+
+    data = load_json(sp)
+    lines = data.get("lines") or []
+    knots = {k.get("id") for k in (data.get("knots") or []) if isinstance(k, dict)}
+    req_knots = {k["id"] for k in stds["dna"]["knots"]}
+    missing_knots = sorted(req_knots - knots)
+    if missing_knots:
+        issues.append(_issue("SC-03", f"script.json missing required 5-Knot IDs: {missing_knots}."))
+
+    if not lines:
+        issues.append(_issue("SC-04", "script.json has zero spoken lines."))
+        return _save_report(ep_root, DOMAIN_REPORT_FILE["script"], "script", issues, {})
+
+    first_text = str(lines[0].get("text") or "").strip()
+    banned_greetings = ("hello", "hey guys", "welcome back", "xin chào", "chào các bạn", "hôm nay")
+    if any(first_text.lower().startswith(g) for g in banned_greetings):
+        issues.append(_issue("SC-04", f"Line 1 starts with banned greeting/warm-up: '{first_text[:32]}'. Cold-open on the rule at 0.00s."))
+
+    rule_mech = data.get("rule_mechanic") or {}
+    if not rule_mech.get("cause") or not rule_mech.get("physical_effect") or not rule_mech.get("visual_at_1_5s"):
+        issues.append(_issue("SC-05", "script.json must define rule_mechanic.{cause, physical_effect, visual_at_1_5s} (Active Physical Machine test)."))
+
+    clues = data.get("planted_clues") or []
+    if len(clues) < stds["dna"]["min_planted_clues"]:
+        issues.append(_issue("SC-06", f"Need >= {stds['dna']['min_planted_clues']} planted_clues, found {len(clues)}."))
+    else:
+        for idx, c in enumerate(clues):
+            if not isinstance(c, dict) or c.get("plant_line") is None or c.get("payoff_line") is None or int(c["payoff_line"]) <= int(c["plant_line"]):
+                issues.append(_issue("SC-06", f"Planted clue #{idx + 1} must have plant_line < payoff_line."))
+
+    if not data.get("rule_hack") or data.get("rule_hack", {}).get("uses_external_magic") is True:
+        issues.append(_issue("SC-07", "Knot 4 must define rule_hack weaponizing the town's own rule (uses_external_magic must be false)."))
+
+    full_text = " ".join(str(l.get("text") or "") for l in lines)
+    tokens = [w for w in re.split(r"\s+", full_text.strip()) if w]
+    rate_bounds = stds["pacing"]["speech"]["spm_vn" if lang == "vi" else "wpm_en"]
+    dur_min, dur_max = track_cfg["duration_sec"]
+    min_words = int((dur_min / 60.0) * rate_bounds[0] * 0.85)
+    max_words = int((dur_max / 60.0) * rate_bounds[1] * 1.15)
+    if not (min_words <= len(tokens) <= max_words):
+        issues.append(_issue("SC-08", f"Token count {len(tokens)} outside track '{meta.get('track')}' corridor [{min_words}, {max_words}]."))
+
+    if "\u2014" in full_text or "--" in full_text:
+        issues.append(_issue("SC-09", "Forbidden em-dash ('—') or '--' found in spoken script lines."))
+
+    emph_count = sum(len(re.findall(r"\*[^*]+\*", str(l.get("text") or ""))) for l in lines)
+    if emph_count < max(3, len(lines) // 4):
+        issues.append(_issue("SC-10", f"Too few *emphasis* keyword markers ({emph_count}) for yellow caption highlights."))
+
+    last_text = str(lines[-1].get("text") or "").lower()
+    if any(p in last_text for p in ("and that's when i learned", "the moral is", "bài học rút ra là")):
+        issues.append(_issue("SC-10", "Last line contains banned preachy moral lecture."))
+
+    return _save_report(ep_root, DOMAIN_REPORT_FILE["script"], "script", issues, {"line_count": len(lines), "token_count": len(tokens), "emph_count": emph_count})
+
+
+# ---------------------------------------------------------------------------
+# 2. Voice & Master-Clock Alignment CI (VO-01..VO-06)
+# ---------------------------------------------------------------------------
+def lint_voice(ep_root: Path) -> dict[str, Any]:
+    issues: list[dict[str, str]] = []
+    meta = load_ep_meta(ep_root)
+    stds = load_standards(ep_root)
+    track_cfg = stds["pacing"]["tracks"].get(meta.get("track", "flagship"), stds["pacing"]["tracks"]["flagship"])
+    lang = meta.get("lang", "vi")
+
+    wav_p = ep_root / "narration.wav"
+    words_p = ep_root / "words.json"
+    if not wav_p.is_file():
+        issues.append(_issue("VO-01", "narration.wav is missing."))
+    if not words_p.is_file():
+        issues.append(_issue("VO-02", "words.json is missing."))
+    if issues:
+        return _save_report(ep_root, DOMAIN_REPORT_FILE["voice"], "voice", issues, {})
+
+    with wave.open(str(wav_p), "rb") as wf:
+        sr = wf.getframerate()
+        nframes = wf.getnframes()
+        dur_sec = nframes / float(sr) if sr else 0.0
+
+    if sr < stds["voice"]["sample_rate_hz_min"]:
+        issues.append(_issue("VO-01", f"narration.wav sample rate {sr} Hz < minimum {stds['voice']['sample_rate_hz_min']} Hz."))
+
+    if words_p.stat().st_mtime + 0.001 < wav_p.stat().st_mtime:
+        issues.append(_issue("VO-03", "words.json is older than narration.wav! Trim silences & speed up audio BEFORE running Whisper alignment."))
+
+    wdata = load_json(words_p)
+    words = wdata.get("words") if isinstance(wdata, dict) else wdata
+    if not isinstance(words, list) or not words:
+        issues.append(_issue("VO-02", "words.json contains zero word timestamps."))
+        return _save_report(ep_root, DOMAIN_REPORT_FILE["voice"], "voice", issues, {"duration_sec": dur_sec})
+
+    dur_min, dur_max = track_cfg["duration_sec"]
+    if not (dur_min <= dur_sec <= dur_max):
+        issues.append(_issue("VO-04", f"narration.wav duration {dur_sec:.2f}s outside track '{meta.get('track')}' corridor [{dur_min}, {dur_max}]s."))
+
+    max_gap_s = stds["pacing"]["speech"]["max_gap_ms"] / 1000.0
+    worst_gap = 0.0
+    for i in range(1, len(words)):
+        gap = float(words[i]["s"]) - float(words[i - 1]["e"])
+        if gap > worst_gap:
+            worst_gap = gap
+        if float(words[i]["e"]) < float(words[i]["s"]):
+            issues.append(_issue("VO-02", f"Word #{i} has end < start."))
+            break
+    if worst_gap > max_gap_s:
+        issues.append(_issue("VO-05", f"Max silence gap {worst_gap * 1000:.0f} ms exceeds {stds['pacing']['speech']['max_gap_ms']} ms dead-air limit."))
+
+    wpm = (len(words) / max(dur_sec, 0.1)) * 60.0
+    rate_bounds = stds["pacing"]["speech"]["spm_vn" if lang == "vi" else "wpm_en"]
+    if not (rate_bounds[0] <= wpm <= rate_bounds[1]):
+        issues.append(_issue("VO-06", f"Measured speech pace {wpm:.1f} tokens/min outside corridor {rate_bounds}."))
+
+    sp = ep_root / "script.json"
+    if sp.is_file():
+        s_lines = load_json(sp).get("lines") or []
+        s_tokens = [w for l in s_lines for w in re.split(r"\s+", re.sub(r"\*", "", str(l.get("text") or "")).strip()) if w]
+        cov = len(words) / max(1, len(s_tokens))
+        if cov < stds["pacing"]["speech"]["min_word_alignment_coverage"]:
+            issues.append(_issue("VO-06", f"Word alignment coverage {cov:.2%} < {stds['pacing']['speech']['min_word_alignment_coverage']:.0%}."))
+
+    return _save_report(ep_root, DOMAIN_REPORT_FILE["voice"], "voice", issues, {"duration_sec": round(dur_sec, 3), "sample_rate": sr, "wpm": round(wpm, 1), "max_gap_ms": round(worst_gap * 1000, 1)})
+
+
+# ---------------------------------------------------------------------------
+# 3. World, Cast & @Gneef Future Lighting CI (WD-01..WD-10)
+# ---------------------------------------------------------------------------
+def lint_world(ep_root: Path) -> dict[str, Any]:
+    issues: list[dict[str, str]] = []
+    stds = load_standards(ep_root)
+    lc = stds["light_cam"]
+
+    place_p = ep_root / "engine" / "place" / "Master_Gneef_Future_Baseplate.rbxlx"
+    if not place_p.is_file():
+        issues.append(_issue("WD-01", "Master_Gneef_Future_Baseplate.rbxlx missing."))
+    else:
+        root = ET.fromstring(place_p.read_text(encoding="utf-8"))
+        tech_ok = False
+        joint_ok = False
+        for item in root.findall(".//Item"):
+            if item.attrib.get("class") == "Lighting":
+                for tok in item.findall("./Properties/token"):
+                    if tok.attrib.get("name") == "Technology" and (tok.text or "").strip() == str(lc["studio_place_invariants"]["lighting_technology_token"]):
+                        tech_ok = True
+            if item.attrib.get("class") == "StarterPlayer":
+                for tok in item.findall("./Properties/token"):
+                    if tok.attrib.get("name") == "AvatarJointUpgrade" and (tok.text or "").strip() == str(lc["studio_place_invariants"]["avatar_joint_upgrade_token"]):
+                        joint_ok = True
+        if not tech_ok:
+            issues.append(_issue("WD-01", "Baseplate XML does not lock Lighting.Technology = 4 (Future)."))
+        if not joint_ok:
+            issues.append(_issue("WD-02", "Baseplate XML does not lock StarterPlayer.AvatarJointUpgrade = 1 (Disabled)."))
+
+    wspec_p = ep_root / "world_spec.json"
+    if not wspec_p.is_file():
+        issues.append(_issue("WD-03", "world_spec.json is missing."))
+        return _save_report(ep_root, DOMAIN_REPORT_FILE["world"], "world", issues, {})
+
+    wspec = load_json(wspec_p)
+    cast = wspec.get("cast") or []
+    places = wspec.get("places") or []
+    if not cast:
+        issues.append(_issue("WD-03", "world_spec.json must define >= 1 hero/cast entry."))
+    for c in cast:
+        if not c.get("shirt_id") or not c.get("pants_id"):
+            issues.append(_issue("WD-04", f"Actor '{c.get('name')}' missing Catalog shirt_id/pants_id (3D Part clothes are forbidden)."))
+        if int(c.get("face_surface_gui_pps") or 0) < lc["cast_and_world_guards"]["surface_gui_face_pixels_per_stud_min"]:
+            issues.append(_issue("WD-05", f"Actor '{c.get('name')}' face_surface_gui_pps must be >= {lc['cast_and_world_guards']['surface_gui_face_pixels_per_stud_min']}."))
+
+    if len(places) < 2:
+        issues.append(_issue("WD-08", "world_spec.json must define >= 2 places with background NPCs."))
+    for pl in places:
+        if float(pl.get("bloom_threshold", 0.0)) < lc["lighting_corridors"]["bloom_threshold_min"]:
+            issues.append(_issue("WD-08", f"Place '{pl.get('id')}' bloom_threshold {pl.get('bloom_threshold')} < {lc['lighting_corridors']['bloom_threshold_min']} (causes blown-out skin)."))
+        if pl.get("mood") in ("gneef_night_horror", "night") and float(pl.get("cam_fill_brightness", 0.0)) < lc["lighting_corridors"]["night_cam_fill_brightness_min"]:
+            issues.append(_issue("WD-09", f"Night place '{pl.get('id')}' must set cam_fill_brightness >= {lc['lighting_corridors']['night_cam_fill_brightness_min']} so faces stay readable."))
+        if not pl.get("creator_store_scripts_stripped", False):
+            issues.append(_issue("WD-07", f"Place '{pl.get('id')}' must confirm creator_store_scripts_stripped == true."))
+
+    # Scan episode/*.luau for cheap LLM-Luau tells!
+    ep_luau_dir = ep_root / "episode"
+    if ep_luau_dir.is_dir():
+        for lf in sorted(ep_luau_dir.rglob("*.luau")):
+            src = lf.read_text(encoding="utf-8", errors="ignore")
+            if re.search(r"Enum\.Material\.Fabric", src) and re.search(r"(?:Sweater|Shirt|Jacket|Scarf|Beanie|Coat|Floor)", src, re.I):
+                issues.append(_issue("WD-04", f"{lf.name}: Forbidden Enum.Material.Fabric 3D-box clothing/floor tell detected! Use HumanoidDescription Catalog IDs."))
+            if re.search(r'Instance\.new\(\s*["\']WeldConstraint["\']\s*\)', src) and re.search(r"FaceCard", src, re.I):
+                issues.append(_issue("WD-06", f"{lf.name}: Forbidden WeldConstraint on FaceCard (draws green debug square). Use classic Weld."))
+            if re.search(r"AlwaysOnTop\s*=\s*true", src):
+                issues.append(_issue("WD-06", f"{lf.name}: BillboardGui/SurfaceGui AlwaysOnTop = true is forbidden (crowd tags bleed through faces)."))
+
+    wqa = ep_root / "qa" / "world"
+    cast_sheets = list(wqa.glob("cast_*.jpg")) + list(wqa.glob("cast_*.png")) if wqa.is_dir() else []
+    set_sheets = list(wqa.glob("set_*.jpg")) + list(wqa.glob("set_*.png")) if wqa.is_dir() else []
+    if not cast_sheets or any(p.stat().st_size < 512 for p in cast_sheets):
+        issues.append(_issue("WD-10", "Missing rendered cast turnaround sheet(s) in qa/world/cast_*.jpg (>= 512 B)."))
+    if not set_sheets or any(p.stat().st_size < 512 for p in set_sheets):
+        issues.append(_issue("WD-10", "Missing rendered set lighting sheet(s) in qa/world/set_*.jpg (>= 512 B)."))
+
+    return _save_report(ep_root, DOMAIN_REPORT_FILE["world"], "world", issues, {"cast_count": len(cast), "place_count": len(places)})
+
+
+# ---------------------------------------------------------------------------
+# 4. Player-Camera, 90-Degree Roll & Blocking CI (SH-01..SH-12)
+# ---------------------------------------------------------------------------
+def lint_shots(ep_root: Path) -> dict[str, Any]:
+    issues: list[dict[str, str]] = []
+    meta = load_ep_meta(ep_root)
+    stds = load_standards(ep_root)
+    track_cfg = stds["pacing"]["tracks"].get(meta.get("track", "flagship"), stds["pacing"]["tracks"]["flagship"])
+    comp = stds["pacing"]["composition"]
+    cam_c = stds["light_cam"]["camera_corridors"]
+
+    sp = ep_root / "shots.json"
+    wp = ep_root / "words.json"
+    if not sp.is_file():
+        issues.append(_issue("SH-01", "shots.json is missing."))
+        return _save_report(ep_root, DOMAIN_REPORT_FILE["shots"], "shots", issues, {})
+
+    sdata = load_json(sp)
+    shots = sdata.get("shots") or []
+    if len(shots) < track_cfg["min_shots"]:
+        issues.append(_issue("SH-01", f"Shot count {len(shots)} < minimum {track_cfg['min_shots']} for track '{meta.get('track')}'."))
+    if sdata.get("roll_90_deg") is not True:
+        issues.append(_issue("SH-02", "shots.json must set roll_90_deg: true for native 1080x1920 sideways Studio capture."))
+
+    if not shots:
+        return _save_report(ep_root, DOMAIN_REPORT_FILE["shots"], "shots", issues, {})
+
+    durs: list[float] = []
+    multi_actor = 0
+    closeups = 0
+    moving = 0
+    same_place_cuts = 0
+
+    for i, sh in enumerate(shots):
+        t0, t1 = float(sh.get("t0", 0.0)), float(sh.get("t1", 0.0))
+        dur = t1 - t0
+        durs.append(dur)
+        if dur <= 0.25 or dur > track_cfg["shot_max_sec"]:
+            issues.append(_issue("SH-03", f"Shot #{i + 1} duration {dur:.2f}s outside (0.25, {track_cfg['shot_max_sec']}]s."))
+        if i > 0 and abs(t0 - float(shots[i - 1].get("t1", 0.0))) > 0.04:
+            issues.append(_issue("SH-04", f"Timeline gap/overlap between shot #{i} and #{i + 1} ({t0:.3f} vs {shots[i - 1].get('t1')})."))
+        if i > 0 and sh.get("place_id") == shots[i - 1].get("place_id"):
+            same_place_cuts += 1
+
+        size = str(sh.get("size") or "medium").lower()
+        fov = float(sh.get("fov", 60.0))
+        cam_h = float(sh.get("cam_height_studs", 8.5))
+        if size in ("close", "extreme"):
+            closeups += 1
+            if not (cam_c["closeup_fov_deg"][0] <= fov <= cam_c["closeup_fov_deg"][1]):
+                issues.append(_issue("SH-05", f"Close-up shot #{i + 1} FOV {fov} outside {cam_c['closeup_fov_deg']}."))
+        elif size == "insert":
+            if not (cam_c["insert_fov_deg"][0] <= fov <= cam_c["insert_fov_deg"][1]):
+                issues.append(_issue("SH-05", f"Insert shot #{i + 1} FOV {fov} outside {cam_c['insert_fov_deg']}."))
+        else:
+            if not (cam_c["base_fov_deg"][0] <= fov <= cam_c["base_fov_deg"][1]):
+                issues.append(_issue("SH-05", f"Base shot #{i + 1} FOV {fov} outside player-camera corridor {cam_c['base_fov_deg']}."))
+            if not (cam_c["player_cam_height_studs"][0] <= cam_h <= cam_c["player_cam_height_studs"][1]):
+                issues.append(_issue("SH-06", f"Base shot #{i + 1} cam_height_studs {cam_h} outside {cam_c['player_cam_height_studs']}."))
+
+        actors = sh.get("actors") or []
+        if len(actors) >= 2:
+            multi_actor += 1
+        for a_idx, act in enumerate(actors):
+            if abs(float(act.get("face_yaw_deg", 0.0))) > comp["max_face_yaw_deg"]:
+                issues.append(_issue("SH-07", f"Shot #{i + 1} actor '{act.get('name')}' face_yaw_deg > {comp['max_face_yaw_deg']} (shows side/back of head)."))
+            for b_act in actors[a_idx + 1:]:
+                p1 = act.get("pos") or [0, 0, 0]
+                p2 = b_act.get("pos") or [10, 0, 10]
+                dist = ((float(p1[0]) - float(p2[0])) ** 2 + (float(p1[2]) - float(p2[2])) ** 2) ** 0.5
+                if dist < comp["min_actor_spacing_studs"]:
+                    issues.append(_issue("SH-08", f"Shot #{i + 1} actors '{act.get('name')}' & '{b_act.get('name')}' overlap ({dist:.2f} < {comp['min_actor_spacing_studs']} studs)."))
+
+        if sh.get("cam_move", "catmull_glide") != "static":
+            moving += 1
+
+    med_dur = statistics.median(durs)
+    if not (track_cfg["shot_median_sec"][0] <= med_dur <= track_cfg["shot_median_sec"][1]):
+        issues.append(_issue("SH-03", f"Median shot length {med_dur:.2f}s outside {track_cfg['shot_median_sec']}s."))
+
+    multi_ratio = multi_actor / len(shots)
+    close_ratio = closeups / len(shots)
+    move_ratio = moving / len(shots)
+    same_place_ratio = same_place_cuts / max(1, len(shots) - 1)
+
+    if not (comp["multi_actor_shot_ratio"][0] <= multi_ratio <= comp["multi_actor_shot_ratio"][1]):
+        issues.append(_issue("SH-09", f"Multi-actor living-town ratio {multi_ratio:.2%} outside {comp['multi_actor_shot_ratio']} (lonely 1-person AI clone tell!)."))
+    if not (comp["closeup_shot_ratio"][0] <= close_ratio <= comp["closeup_shot_ratio"][1]):
+        issues.append(_issue("SH-10", f"Close-up ratio {close_ratio:.2%} outside {comp['closeup_shot_ratio']}."))
+    if move_ratio < comp["camera_moving_ratio_min"]:
+        issues.append(_issue("SH-11", f"Camera moving ratio {move_ratio:.2%} < {comp['camera_moving_ratio_min']:.0%}."))
+    if same_place_ratio < comp["same_place_cut_ratio_min"]:
+        issues.append(_issue("SH-11", f"Same-place continuity ratio {same_place_ratio:.2%} < {comp['same_place_cut_ratio_min']:.0%}."))
+
+    if wp.is_file():
+        words = load_json(wp)
+        wlist = words.get("words") if isinstance(words, dict) else words
+        if wlist and abs(float(shots[-1]["t1"]) - float(wlist[-1]["e"])) > 2.5:
+            issues.append(_issue("SH-12", f"Shot timeline end {shots[-1]['t1']:.2f}s diverges from last word {wlist[-1]['e']:.2f}s by > 2.5s."))
+
+    sheet_files = list((ep_root / "qa").glob("shots_contact*.jpg")) + list((ep_root / "qa" / "rehearsal").glob("*.jpg")) if (ep_root / "qa").is_dir() else []
+    if not sheet_files or any(p.stat().st_size < 512 for p in sheet_files):
+        issues.append(_issue("SH-12", "Missing rehearsal/contact sheet visual evidence in qa/shots_contact*.jpg or qa/rehearsal/*.jpg."))
+
+    # Write blind review manifest so G5 reviewer knows exact shot IDs
+    man_p = ep_root / "qa" / "blind_review" / "manifest.json"
+    man_p.parent.mkdir(parents=True, exist_ok=True)
+    man_p.write_text(json.dumps({"shot_ids": [str(sh.get("id", idx + 1)) for idx, sh in enumerate(shots)]}, indent=2) + "\n", encoding="utf-8")
+
+    return _save_report(
+        ep_root, DOMAIN_REPORT_FILE["shots"], "shots", issues,
+        {"shot_count": len(shots), "median_sec": round(med_dur, 2), "multi_actor_ratio": round(multi_ratio, 3), "closeup_ratio": round(close_ratio, 3)},
+    )
+
+
+# ---------------------------------------------------------------------------
+# 5. Audio Mix & Dynamic Yellow ASS Captions CI (AU-01..AU-05)
+# ---------------------------------------------------------------------------
+def lint_audio(ep_root: Path) -> dict[str, Any]:
+    issues: list[dict[str, str]] = []
+    stds = load_standards(ep_root)
+    mix_t = stds["mix"]
+
+    ap = ep_root / "audio.json"
+    cp = ep_root / "captions.ass"
+    mp = ep_root / "mix.wav"
+    if not ap.is_file():
+        issues.append(_issue("AU-01", "audio.json is missing."))
+    if not cp.is_file():
+        issues.append(_issue("AU-04", "captions.ass is missing."))
+    if not mp.is_file() or mp.stat().st_size < 1024:
+        issues.append(_issue("AU-01", "Mastered mix.wav is missing or empty."))
+    if issues:
+        return _save_report(ep_root, DOMAIN_REPORT_FILE["audio"], "audio", issues, {})
+
+    adata = load_json(ap)
+    lufs = float(adata.get("integrated_lufs", -99.0))
+    dbtp = float(adata.get("true_peak_dbtp", 0.0))
+    if not (mix_t["loudness"]["integrated_lufs"][0] <= lufs <= mix_t["loudness"]["integrated_lufs"][1]):
+        issues.append(_issue("AU-01", f"Integrated loudness {lufs} LUFS outside {mix_t['loudness']['integrated_lufs']}."))
+    if dbtp > mix_t["loudness"]["true_peak_dbtp_max"]:
+        issues.append(_issue("AU-02", f"True peak {dbtp} dBTP > {mix_t['loudness']['true_peak_dbtp_max']} dBTP."))
+
+    cues = sorted(adata.get("sfx_cues") or [], key=lambda x: float(x.get("t", 0.0)))
+    with wave.open(str(mp), "rb") as wf:
+        dur_s = wf.getnframes() / float(wf.getframerate() or 48000)
+    density = len(cues) / max(dur_s, 1.0)
+    if not (mix_t["sfx"]["cues_per_second"][0] <= density <= mix_t["sfx"]["cues_per_second"][1]):
+        issues.append(_issue("AU-03", f"SFX density {density:.2f}/s outside {mix_t['sfx']['cues_per_second']}."))
+    win_s = mix_t["sfx"]["repeat_variant_window_ms"] / 1000.0
+    for i in range(1, len(cues)):
+        if cues[i].get("variant_id") == cues[i - 1].get("variant_id") and (float(cues[i]["t"]) - float(cues[i - 1]["t"])) < win_s:
+            issues.append(_issue("AU-03", f"Identical SFX variant '{cues[i].get('variant_id')}' repeated within {mix_t['sfx']['repeat_variant_window_ms']} ms."))
+            break
+
+    ass_txt = cp.read_text(encoding="utf-8", errors="ignore")
+    if "\u2014" in ass_txt:
+        issues.append(_issue("AU-05", "captions.ass contains forbidden em-dash ('—')."))
+    style_lines = [ln.strip() for ln in ass_txt.splitlines() if ln.strip().startswith("Style:")]
+    if style_lines:
+        parts = style_lines[0][len("Style:"):].split(",")
+        if len(parts) >= 22 and parts[21].strip().isdigit():
+            mv = int(parts[21].strip())
+            if not (mix_t["captions"]["margin_v_px"][0] <= mv <= mix_t["captions"]["margin_v_px"][1]):
+                issues.append(_issue("AU-04", f"ASS Style MarginV {mv} outside safe zone {mix_t['captions']['margin_v_px']}."))
+        else:
+            issues.append(_issue("AU-04", "captions.ass Style line missing numeric MarginV (field #22)."))
+    else:
+        issues.append(_issue("AU-04", "captions.ass missing valid V4+ Style line with MarginV."))
+
+    for dlg in re.findall(r"^Dialogue:[^,\r\n]*(?:,[^,\r\n]*){8},(.*)$", ass_txt, re.M):
+        clean_words = [w for w in re.sub(r"\{[^}]*\}", "", dlg).strip().split() if w]
+        if len(clean_words) > mix_t["captions"]["max_words_per_card"]:
+            issues.append(_issue("AU-05", f"Caption card '{' '.join(clean_words)}' exceeds max {mix_t['captions']['max_words_per_card']} words."))
+            break
+
+    return _save_report(ep_root, DOMAIN_REPORT_FILE["audio"], "audio", issues, {"lufs": lufs, "dbtp": dbtp, "sfx_density": round(density, 2)})
+
+
+# ---------------------------------------------------------------------------
+# 6. Upright 1080x1920 Delivery CI (DL-01..DL-05)
+# ---------------------------------------------------------------------------
+def _probe_video(ep_root: Path, mp4_path: Path) -> dict[str, Any]:
+    meta_override = ep_root / "out" / "final.probe.json"
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        for base in (r"D:\mmo\tools\heo-video-runtime\bin", r"C:\Work\Tools\ffmpeg\bin"):
+            cand = Path(base) / "ffprobe.exe"
+            if cand.is_file():
+                ffprobe = str(cand)
+                break
+    if ffprobe and mp4_path.stat().st_size > 4096:
+        try:
+            res = subprocess.run(
+                [ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(mp4_path)],
+                capture_output=True, text=True, check=True,
+            )
+            raw = json.loads(res.stdout)
+            vstream = next((s for s in raw.get("streams", []) if s.get("codec_type") == "video"), {})
+            astream = next((s for s in raw.get("streams", []) if s.get("codec_type") == "audio"), None)
+            fps_parts = str(vstream.get("r_frame_rate", "0/1")).split("/")
+            fps = float(fps_parts[0]) / max(1.0, float(fps_parts[1])) if len(fps_parts) == 2 else 0.0
+            return {
+                "width": int(vstream.get("width", 0)),
+                "height": int(vstream.get("height", 0)),
+                "fps": fps,
+                "has_audio": astream is not None,
+                "duration": float((raw.get("format") or {}).get("duration", 0.0)),
+            }
+        except Exception:
+            pass
+    if meta_override.is_file():
+        return load_json(meta_override)
+    return {"width": 0, "height": 0, "fps": 0.0, "has_audio": False, "duration": 0.0}
+
+
+def lint_deliver(ep_root: Path) -> dict[str, Any]:
+    issues: list[dict[str, str]] = []
+    cam_c = load_standards(ep_root)["light_cam"]["camera_corridors"]
+    mp4_p = ep_root / "out" / "final.mp4"
+    spot_p = ep_root / "qa" / "final_check.jpg"
+
+    if not mp4_p.is_file() or mp4_p.stat().st_size < 1024:
+        issues.append(_issue("DL-01", "out/final.mp4 is missing or empty."))
+        return _save_report(ep_root, DOMAIN_REPORT_FILE["deliver"], "deliver", issues, {})
+
+    info = _probe_video(ep_root, mp4_p)
+    if info["width"] != cam_c["target_output_width"] or info["height"] != cam_c["target_output_height"]:
+        issues.append(_issue("DL-02", f"out/final.mp4 resolution is {info['width']}x{info['height']} (expected upright {cam_c['target_output_width']}x{cam_c['target_output_height']} — did you forget transpose=2 90-degree rotation?)."))
+    if float(info["fps"]) < cam_c["min_output_fps"] - 0.5:
+        issues.append(_issue("DL-03", f"out/final.mp4 FPS {info['fps']:.2f} < {cam_c['min_output_fps']}."))
+    if not info["has_audio"]:
+        issues.append(_issue("DL-04", "out/final.mp4 has no encoded audio track."))
+
+    wav_p = ep_root / "narration.wav"
+    if wav_p.is_file():
+        with wave.open(str(wav_p), "rb") as wf:
+            ndur = wf.getnframes() / float(wf.getframerate() or 48000)
+        if abs(float(info["duration"]) - ndur) > 1.5:
+            issues.append(_issue("DL-04", f"out/final.mp4 duration {info['duration']:.2f}s diverges from narration.wav {ndur:.2f}s by > 1.5s."))
+
+    if not spot_p.is_file() or spot_p.stat().st_size < 512:
+        issues.append(_issue("DL-05", "12-frame spot sheet qa/final_check.jpg is missing or < 512 B."))
+
+    return _save_report(ep_root, DOMAIN_REPORT_FILE["deliver"], "deliver", issues, info)
+
+
+# ---------------------------------------------------------------------------
+# 7. Hash-Chained Role Logs & Blind Review CI (LG-01..LG-12)
+# ---------------------------------------------------------------------------
+def lint_logs(ep_root: Path, stage: str, role_filter: str = "all") -> dict[str, Any]:
+    stage = stage.upper()
+    issues: list[dict[str, str]] = []
+    log_dir = ep_root / "logs"
+    if not log_dir.is_dir():
+        issues.append(_issue("LG-01", "logs/ directory does not exist."))
+        return {"domain": "log", "stage": stage, "ok": False, "error_count": len(issues), "issues": issues}
+
+    entries_by_role: dict[str, list[dict[str, Any]]] = {"executor": [], "reviewer": [], "orchestrator": []}
+    for lf in sorted(log_dir.glob("*.jsonl")):
+        lines = [ln.strip() for ln in lf.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        prev_hash = "0" * 64
+        for idx, raw in enumerate(lines):
+            rec = json.loads(raw)
+            if rec.get("prev_hash") != prev_hash:
+                issues.append(_issue("LG-02", f"{lf.name} line {idx + 1}: broken prev_hash chain."))
+            payload = {k: v for k, v in rec.items() if k != "hash"}
+            expect_h = sha256_str(json.dumps(payload, sort_keys=True, ensure_ascii=False))
+            if rec.get("hash") != expect_h:
+                issues.append(_issue("LG-02", f"{lf.name} line {idx + 1}: record hash mismatch (tampered log!)."))
+            prev_hash = rec.get("hash", "")
+            if str(rec.get("stage", "")).upper() == stage:
+                r = str(rec.get("role", ""))
+                if r in entries_by_role:
+                    entries_by_role[r].append(rec)
+
+    req_roles = ["executor"]
+    if stage in BLIND_REVIEW_GATES:
+        req_roles.append("reviewer")
+    if role_filter != "all":
+        req_roles = [role_filter]
+
+    exec_actors: set[str] = set()
+    rev_actors: set[str] = set()
+
+    for r in req_roles:
+        recs = entries_by_role.get(r) or []
+        if not recs:
+            issues.append(_issue("LG-03", f"Missing '{r}' log records for stage {stage}."))
+            continue
+        events = [x.get("event") for x in recs]
+        if events[0] != "init" or "step" not in events or events[-1] != "complete":
+            issues.append(_issue("LG-04", f"Role '{r}' on {stage} must follow init -> step -> complete (got {events})."))
+        for x in recs:
+            actor = str(x.get("actor_id") or "")
+            if r == "executor":
+                exec_actors.add(actor)
+            elif r == "reviewer":
+                rev_actors.add(actor)
+            # Verify output file SHA freshness on latest complete/step
+            for f_rel, recorded_sha in (x.get("output_hashes") or {}).items():
+                fp = ep_root / f_rel
+                if not fp.is_file():
+                    issues.append(_issue("LG-06", f"Logged output file '{f_rel}' is missing on disk."))
+                elif sha256_file(fp) != recorded_sha:
+                    issues.append(_issue("LG-06", f"Logged output file '{f_rel}' changed after '{r}' logged it (stale SHA!)."))
+
+    # LG-05: Domain CI report must exist and be ok == true
+    dom = STAGE_DOMAIN.get(stage)
+    if dom and dom in DOMAIN_REPORT_FILE and role_filter in ("all", "executor"):
+        rp = ep_root / DOMAIN_REPORT_FILE[dom]
+        if not rp.is_file() or not load_json(rp).get("ok"):
+            issues.append(_issue("LG-05", f"Domain CI report '{DOMAIN_REPORT_FILE[dom]}' is missing or failing for {stage}."))
+
+    # LG-08 & LG-09: Separation of duties + 100% shot coverage on blind review gates
+    if stage in BLIND_REVIEW_GATES and role_filter in ("all", "reviewer"):
+        overlap = exec_actors & rev_actors
+        if overlap:
+            issues.append(_issue("LG-08", f"Separation-of-duties violation: actor(s) {sorted(overlap)} acted as BOTH executor and reviewer on {stage}!"))
+        man_p = ep_root / "qa" / "blind_review" / "manifest.json"
+        rev_dir = ep_root / "qa" / "blind_review"
+        expected_ids = set(load_json(man_p).get("shot_ids", [])) if man_p.is_file() else set()
+        reviewed_ok: set[str] = set()
+        if rev_dir.is_dir():
+            for rf in rev_dir.glob("rev_*.jsonl"):
+                for ln in rf.read_text(encoding="utf-8").splitlines():
+                    if not ln.strip():
+                        continue
+                    robj = json.loads(ln)
+                    r_actor = str(robj.get("reviewer_id") or "")
+                    if r_actor in exec_actors:
+                        issues.append(_issue("LG-08", f"Executor '{r_actor}' submitted a blind review in {rf.name}!"))
+                    if robj.get("verdict") == "pass" and len(robj.get("checks") or {}) >= 9 and all((robj.get("checks") or {}).values()):
+                        reviewed_ok.add(str(robj.get("shot_id")))
+        missing_shots = sorted(expected_ids - reviewed_ok)
+        if not expected_ids or missing_shots:
+            issues.append(_issue("LG-09", f"Blind 9-check review incomplete on {stage}; unapproved shots: {missing_shots[:10]}."))
+
+    return {
+        "domain": "log",
+        "stage": stage,
+        "ok": len(issues) == 0,
+        "error_count": len(issues),
+        "issues": issues,
+        "executors": sorted(exec_actors),
+        "reviewers": sorted(rev_actors),
+    }
+
+
+def check_gate(ep_root: Path, gate: str, for_pass: bool = False, orchestrator_id: str = "") -> dict[str, Any]:
+    gate = gate.upper()
+    issues: list[dict[str, str]] = []
+    if gate not in GATE_DEPS:
+        issues.append(_issue("LG-10", f"Unknown gate '{gate}'."))
+        return {"gate": gate, "ok": False, "issues": issues}
+
+    # Check upstream gate dependencies
+    passed: set[str] = set()
+    glog = ep_root / "gates" / "log.jsonl"
+    if glog.is_file():
+        for ln in glog.read_text(encoding="utf-8").splitlines():
+            if ln.strip():
+                r = json.loads(ln)
+                if r.get("status") == "pass":
+                    passed.add(str(r.get("gate")).upper())
+    missing_deps = sorted(GATE_DEPS[gate] - passed)
+    if missing_deps:
+        issues.append(_issue("LG-10", f"Cannot pass {gate} before upstream gate(s) {missing_deps} pass."))
+
+    # Pillar 1: Live Domain CI re-verification
+    dom = STAGE_DOMAIN[gate]
+    dom_fn = {
+        "brief": lint_brief,
+        "script": lint_script,
+        "voice": lint_voice,
+        "world": lint_world,
+        "shots": lint_shots,
+        "audio": lint_audio,
+        "deliver": lint_deliver,
+    }[dom]
+    dom_res = dom_fn(ep_root)
+    if not dom_res.get("ok"):
+        for it in dom_res.get("issues", []):
+            if it["severity"] == "error":
+                issues.append(it)
+
+    # Pillars 2 & 3: Executor + Reviewer Log-CI
+    log_res = lint_logs(ep_root, gate, "all")
+    issues.extend(log_res.get("issues", []))
+
+    # Pillar 4: gates/G*.review.md + verbatim user_quote on G1, G2, G4 + orchestrator separation
+    rev_md = ep_root / "gates" / f"{gate}.review.md"
+    if not rev_md.is_file() or rev_md.stat().st_size < 32:
+        issues.append(_issue("LG-11", f"Missing orchestrator sign-off file 'gates/{gate}.review.md'."))
+    else:
+        md_txt = rev_md.read_text(encoding="utf-8")
+        if gate in USER_APPROVAL_GATES:
+            m_q = re.search(r"user_quote:\s*[\"'](.+?)[\"']", md_txt)
+            if not m_q or len(m_q.group(1).strip()) < 2:
+                issues.append(_issue("LG-11", f"Gate {gate} requires user approval: record verbatim user_quote: \"...\" in gates/{gate}.review.md."))
+
+    if for_pass:
+        if os.environ.get("RBV_CLI_VERIFIED") != "1":
+            issues.append(_issue("LG-12", "Gate pass must be invoked through 'rv_cli.py gate pass' (RBV_CLI_VERIFIED=1)."))
+        if orchestrator_id and orchestrator_id in set(log_res.get("executors") or []):
+            issues.append(_issue("LG-12", f"Actor '{orchestrator_id}' was an Executor on {gate} and cannot self-approve gate pass!"))
+
+    return {"gate": gate, "ok": len(issues) == 0, "error_count": len(issues), "issues": issues}

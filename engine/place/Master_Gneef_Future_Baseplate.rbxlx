@@ -1,0 +1,104 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<External>null</External>
+	<External>nil</External>
+	<Item class="Workspace" referent="RBX0001">
+		<Properties>
+			<string name="Name">Workspace</string>
+			<bool name="StreamingEnabled">false</bool>
+			<float name="FallenPartsDestroyHeight">-500</float>
+		</Properties>
+		<Item class="Camera" referent="RBX0002">
+			<Properties>
+				<string name="Name">Camera</string>
+				<float name="FieldOfView">62</float>
+			</Properties>
+		</Item>
+		<Item class="Terrain" referent="RBX0003">
+			<Properties>
+				<string name="Name">Terrain</string>
+				<Color3 name="WaterColor">
+					<R>0.09</R>
+					<G>0.48</G>
+					<B>0.62</B>
+				</Color3>
+				<float name="WaterReflectance">0.85</float>
+				<float name="WaterTransparency">0.35</float>
+				<float name="WaterWaveSize">0.12</float>
+				<float name="WaterWaveSpeed">10</float>
+			</Properties>
+		</Item>
+		<Item class="Folder" referent="RBX0004">
+			<Properties><string name="Name">Cast</string></Properties>
+		</Item>
+		<Item class="Folder" referent="RBX0005">
+			<Properties><string name="Name">Set</string></Properties>
+		</Item>
+		<Item class="Folder" referent="RBX0006">
+			<Properties><string name="Name">FX</string></Properties>
+		</Item>
+	</Item>
+	<Item class="Players" referent="RBX0010">
+		<Properties>
+			<string name="Name">Players</string>
+			<bool name="CharacterAutoLoads">false</bool>
+		</Properties>
+	</Item>
+	<Item class="Lighting" referent="RBX0020">
+		<Properties>
+			<string name="Name">Lighting</string>
+			<token name="Technology">4</token>
+			<token name="LightingStyle">1</token>
+			<bool name="GlobalShadows">true</bool>
+			<float name="Brightness">2.8</float>
+			<float name="ClockTime">16.3</float>
+			<float name="GeographicLatitude">28</float>
+			<float name="ShadowSoftness">0.08</float>
+			<float name="ExposureCompensation">0.1</float>
+			<float name="EnvironmentDiffuseScale">1</float>
+			<float name="EnvironmentSpecularScale">0.85</float>
+			<Color3 name="Ambient">
+				<R>0.38</R>
+				<G>0.36</G>
+				<B>0.44</B>
+			</Color3>
+			<Color3 name="OutdoorAmbient">
+				<R>0.55</R>
+				<G>0.52</G>
+				<B>0.60</B>
+			</Color3>
+		</Properties>
+	</Item>
+	<Item class="ReplicatedStorage" referent="RBX0030">
+		<Properties><string name="Name">ReplicatedStorage</string></Properties>
+	</Item>
+	<Item class="ServerScriptService" referent="RBX0040">
+		<Properties><string name="Name">ServerScriptService</string></Properties>
+	</Item>
+	<Item class="ServerStorage" referent="RBX0050">
+		<Properties><string name="Name">ServerStorage</string></Properties>
+	</Item>
+	<Item class="StarterGui" referent="RBX0060">
+		<Properties><string name="Name">StarterGui</string></Properties>
+	</Item>
+	<Item class="StarterPlayer" referent="RBX0070">
+		<Properties>
+			<string name="Name">StarterPlayer</string>
+			<token name="AvatarJointUpgrade">1</token>
+		</Properties>
+		<Item class="StarterPlayerScripts" referent="RBX0071">
+			<Properties><string name="Name">StarterPlayerScripts</string></Properties>
+		</Item>
+		<Item class="StarterCharacterScripts" referent="RBX0072">
+			<Properties><string name="Name">StarterCharacterScripts</string></Properties>
+		</Item>
+	</Item>
+	<Item class="SoundService" referent="RBX0080">
+		<Properties><string name="Name">SoundService</string></Properties>
+	</Item>
+	<Item class="HttpService" referent="RBX0090">
+		<Properties>
+			<string name="Name">HttpService</string>
+			<bool name="HttpEnabled">true</bool>
+		</Properties>
+	</Item>
+</roblox>

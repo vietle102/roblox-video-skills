@@ -1,0 +1,36 @@
+{
+  "tracks": {
+    "sprint": {
+      "duration_sec": [42.0, 78.0],
+      "hook_max_sec": 3.0,
+      "rule_bridge_max_sec": 12.0,
+      "shot_median_sec": [0.90, 2.00],
+      "shot_max_sec": 3.00,
+      "min_shots": 28
+    },
+    "flagship": {
+      "duration_sec": [120.0, 175.0],
+      "hook_max_sec": 3.0,
+      "rule_bridge_max_sec": 15.0,
+      "shot_median_sec": [0.95, 2.20],
+      "shot_max_sec": 3.20,
+      "min_shots": 65
+    }
+  },
+  "speech": {
+    "wpm_en": [240.0, 290.0],
+    "spm_vn": [390.0, 460.0],
+    "intra_sentence_pause_ms": [50, 120],
+    "inter_sentence_pause_ms": [80, 220],
+    "max_gap_ms": 450,
+    "min_word_alignment_coverage": 0.98
+  },
+  "composition": {
+    "multi_actor_shot_ratio": [0.35, 0.75],
+    "closeup_shot_ratio": [0.07, 0.25],
+    "same_place_cut_ratio_min": 0.45,
+    "camera_moving_ratio_min": 0.80,
+    "min_actor_spacing_studs": 3.5,
+    "max_face_yaw_deg": 40.0
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RobloxVideoSkillsRoleLogRecord",
+  "type": "object",
+  "required": ["timestamp", "role", "actor_id", "stage", "event", "input_hashes", "output_hashes", "prev_hash", "hash"],
+  "properties": {
+    "timestamp": { "type": "string" },
+    "role": { "enum": ["executor", "reviewer", "orchestrator"] },
+    "actor_id": { "type": "string", "minLength": 2 },
+    "stage": { "type": "string" },
+    "event": { "enum": ["init", "step", "complete"] },
+    "note": { "type": "string" },
+    "input_hashes": { "type": "object" },
+    "output_hashes": { "type": "object" },
+    "prev_hash": { "type": "string", "minLength": 64, "maxLength": 64 },
+    "hash": { "type": "string", "minLength": 64, "maxLength": 64 }
+  }
+}

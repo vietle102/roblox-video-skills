@@ -1,0 +1,38 @@
+{
+  "archetype": "active_physical_machine_rule_hack",
+  "knots": [
+    {
+      "id": "K1_RULE_HOOK",
+      "span_pct": [0.0, 0.22],
+      "requirement": "Cold-open at 0.00s stating an active physical cause->effect town rule with a visible scale multiplier; bridged by 'You see...' / 'O thi tran nay...'; 2-3 everyday society gags."
+    },
+    {
+      "id": "K2_HANDICAP_AND_PLANTS",
+      "span_pct": [0.22, 0.40],
+      "requirement": "Hero's specific vulnerability under the rule + at least 3 concrete planted clues/objects that pay off later."
+    },
+    {
+      "id": "K3_ESCALATING_FAILURES",
+      "span_pct": [0.40, 0.62],
+      "requirement": "High-stakes countdown + Rule-of-3 escalating physical attempts where easy loopholes fail."
+    },
+    {
+      "id": "K4_RULE_HACK_AND_COST",
+      "span_pct": [0.62, 0.84],
+      "requirement": "Hero weaponizes the town's own rule mechanics to survive (zero Deus Ex Machina) at a real personal/emotional cost."
+    },
+    {
+      "id": "K5_CALLBACK_AND_CTA",
+      "span_pct": [0.84, 1.0],
+      "requirement": "Visual/emotional callback to line 1 + brief rule-native audience question/CTA; zero preachy moral lecture."
+    }
+  ],
+  "banned_traps": [
+    "passive_status_badge_rule",
+    "greeting_or_throat_clearing_intro",
+    "deus_ex_machina_rescue",
+    "preachy_moral_ending_lecture",
+    "em_dash_punctuation"
+  ],
+  "min_planted_clues": 3
+}

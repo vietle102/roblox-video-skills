@@ -1,0 +1,19 @@
+{
+  "loudness": {
+    "integrated_lufs": [-15.0, -13.0],
+    "true_peak_dbtp_max": -1.0,
+    "voice_ducking_db": [-14.0, -10.0]
+  },
+  "sfx": {
+    "cues_per_second": [0.70, 1.80],
+    "repeat_variant_window_ms": 350,
+    "whoosh_pre_cut_lead_ms": 120
+  },
+  "captions": {
+    "resolution": [1080, 1920],
+    "margin_v_px": [480, 640],
+    "max_words_per_card": 3,
+    "highlight_color_hex": "#FFDE2E",
+    "forbid_em_dash": true
+  }
+}

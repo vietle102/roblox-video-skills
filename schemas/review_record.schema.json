@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RobloxVideoSkillsBlindReviewRecord",
+  "type": "object",
+  "required": ["timestamp", "reviewer_id", "shot_id", "verdict", "checks"],
+  "properties": {
+    "timestamp": { "type": "string" },
+    "reviewer_id": { "type": "string" },
+    "shot_id": { "type": "string" },
+    "verdict": { "enum": ["pass", "fail"] },
+    "checks": { "type": "object" },
+    "notes": { "type": "string" }
+  }
+}
