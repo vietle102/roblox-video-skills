@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""rv_cli.py — Unified JSON Envelope CLI for roblox-video-skills v1.0.0.
+"""rv_cli.py — Unified JSON Envelope CLI for roblox-video-skills v1.1.0.
 
 Commands:
   python scripts/rv_cli.py status [--json]
   python scripts/rv_cli.py doctor [--stage G#] [--json]
   python scripts/rv_cli.py log init|step|complete --role executor|reviewer|orchestrator --actor <id> --stage <G#> ...
   python scripts/rv_cli.py ci brief|script|voice|world|shots|audio|deliver|log [--stage G#] [--role all] [--json]
+  python scripts/rv_cli.py voice approve-sample --actor <orchestrator_id> --quote "<verbatim user approval>" [--json]
   python scripts/rv_cli.py review submit --reviewer <id> --shot <id> --verdict pass|fail --notes "..." [--all-9-ok]
   python scripts/rv_cli.py gate check|pass <G#> [--actor <orchestrator_id>] [--json]
 """
@@ -36,7 +37,7 @@ def _find_ep_root() -> Path:
 
 
 def _emit(ok: bool, command: str, data: dict, as_json: bool = True) -> int:
-    env = {"suite": "roblox-video-skills", "version": "1.0.0", "ok": ok, "command": command, "timestamp": _utc_now(), "data": data}
+    env = {"suite": "roblox-video-skills", "version": "1.1.0", "ok": ok, "command": command, "timestamp": _utc_now(), "data": data}
     if as_json:
         sys.stdout.write(json.dumps(env, indent=2, ensure_ascii=False) + "\n")
     else:
@@ -55,15 +56,23 @@ def cmd_status(ep: Path, as_json: bool) -> int:
                 r = json.loads(ln)
                 if r.get("status") == "pass":
                     passed.append(r.get("gate"))
-    return _emit(True, "status", {"episode_root": str(ep), "meta": meta, "passed_gates": passed}, as_json)
+    sample_approved = (ep / "gates" / "G3.sample.json").is_file()
+    return _emit(True, "status", {"episode_root": str(ep), "meta": meta, "passed_gates": passed, "voice_sample_approved": sample_approved}, as_json)
 
 
 def cmd_doctor(ep: Path, as_json: bool) -> int:
     ffmpeg = shutil.which("ffmpeg") or next((p for p in (r"D:\mmo\tools\heo-video-runtime\bin\ffmpeg.exe", r"C:\Work\Tools\ffmpeg\bin\ffmpeg.exe") if Path(p).is_file()), None)
     studio_mcp = Path(os.path.expandvars(r"%LOCALAPPDATA%\Roblox")).exists()
     baseplate = (ep / "engine" / "place" / "Master_Gneef_Future_Baseplate.rbxlx").is_file()
+    eleven_key = bool(os.environ.get("ELEVENLABS_API_KEY", "").strip())
     ok = bool(ffmpeg and baseplate)
-    return _emit(ok, "doctor", {"python": sys.version.split()[0], "ffmpeg": ffmpeg, "roblox_localappdata_present": studio_mcp, "future_baseplate_present": baseplate}, as_json)
+    return _emit(ok, "doctor", {
+        "python": sys.version.split()[0],
+        "ffmpeg": ffmpeg,
+        "elevenlabs_api_key_set": eleven_key,
+        "roblox_localappdata_present": studio_mcp,
+        "future_baseplate_present": baseplate,
+    }, as_json)
 
 
 def cmd_log(ep: Path, args: argparse.Namespace) -> int:
@@ -102,6 +111,45 @@ def cmd_log(ep: Path, args: argparse.Namespace) -> int:
     with lf.open("a", encoding="utf-8") as f:
         f.write(json.dumps(payload, ensure_ascii=False) + "\n")
     return _emit(True, f"log.{args.action}", {"log_file": str(lf.relative_to(ep).as_posix()), "hash": payload["hash"]}, args.json)
+
+
+def cmd_voice_approve_sample(ep: Path, args: argparse.Namespace) -> int:
+    glog = ep / "gates" / "log.jsonl"
+    passed = set()
+    if glog.is_file():
+        for ln in glog.read_text(encoding="utf-8").splitlines():
+            if ln.strip():
+                r = json.loads(ln)
+                if r.get("status") == "pass":
+                    passed.add(str(r.get("gate")).upper())
+    if "G2" not in passed:
+        return _emit(False, "voice.approve_sample", {"error": "Gate G2 (script + [tags] user approval) must pass before approving G3 voice sample."}, args.json)
+
+    sample_mp3 = ep / "qa" / "voice_sample.mp3"
+    if not sample_mp3.is_file() or sample_mp3.stat().st_size < 128:
+        return _emit(False, "voice.approve_sample", {"error": "Missing or empty 'qa/voice_sample.mp3'. Run 'elevenlabs_tts.py --mode sample' (1 sentence only) first."}, args.json)
+
+    quote = str(args.quote or "").strip()
+    if len(quote) < 2:
+        return _emit(False, "voice.approve_sample", {"error": "Verbatim --quote from the user (>= 2 chars) is required."}, args.json)
+
+    # Separation of duties: G3 executor cannot forge sample approval
+    log_res = L.lint_logs(ep, "G3", "executor")
+    if args.actor in set(log_res.get("executors") or []):
+        return _emit(False, "voice.approve_sample", {"error": f"Actor '{args.actor}' is a G3 Executor and cannot self-approve voice sample!"}, args.json)
+
+    rec = {
+        "timestamp": _utc_now(),
+        "orchestrator_id": args.actor,
+        "user_quote": quote,
+        "sample_sha256": L.sha256_file(sample_mp3),
+        "script_sha256": L.sha256_file(ep / "script.json") if (ep / "script.json").is_file() else "",
+    }
+    rec["hash"] = L.sha256_str(json.dumps(rec, sort_keys=True, ensure_ascii=False))
+    out_p = ep / "gates" / "G3.sample.json"
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return _emit(True, "voice.approve_sample", {"file": "gates/G3.sample.json", "hash": rec["hash"]}, args.json)
 
 
 def cmd_review_submit(ep: Path, args: argparse.Namespace) -> int:
@@ -225,6 +273,13 @@ def main() -> int:
     pc.add_argument("--role", default="all", choices=["all", "executor", "reviewer"])
     pc.add_argument("--json", action="store_true", default=True)
 
+    pv = sub.add_parser("voice")
+    pv_sub = pv.add_subparsers(dest="voice_action", required=True)
+    pva = pv_sub.add_parser("approve-sample")
+    pva.add_argument("--actor", default="orchestrator-main")
+    pva.add_argument("--quote", required=True, help="Verbatim user approval quote for the 1-sentence sample")
+    pva.add_argument("--json", action="store_true", default=True)
+
     pr = sub.add_parser("review")
     pr_sub = pr.add_subparsers(dest="rev_action", required=True)
     prs = pr_sub.add_parser("submit")
@@ -252,6 +307,8 @@ def main() -> int:
         return cmd_log(ep, args)
     if args.sub == "ci":
         return cmd_ci(ep, args)
+    if args.sub == "voice":
+        return cmd_voice_approve_sample(ep, args)
     if args.sub == "review":
         return cmd_review_submit(ep, args)
     if args.sub == "gate":

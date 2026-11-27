@@ -1,5 +1,5 @@
 {
   "name": "roblox-video-skills",
-  "version": "1.0.0",
-  "description": "Anti-bypass 7-gate production suite for viral 9:16 Roblox Studio story shorts ('In This Town / O Thi Tran Nay')."
+  "version": "1.1.0",
+  "description": "Voice-First anti-bypass 7-gate production suite for viral 9:16 Roblox Studio story shorts ('In This Town / O Thi Tran Nay') with credit-safe ElevenLabs per-block recording and PreToolUse hooks."
 }

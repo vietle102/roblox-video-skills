@@ -1,44 +1,47 @@
-# ElevenLabs Natural Storytelling Playbook (`rbv-voice`)
+# ElevenLabs Credit-Safe & Natural Storytelling Playbook (`rbv-voice`)
 
 Distilled from empirical prosody measurements on million-like `"In This Town"` Shorts (`NARRATION_STUDY_2026-11-20`, `intown_v1`, `celoalze`, and ElevenLabs `v3`/`v4` vs `multilingual_v2` behavior).
 
 ---
 
-## 1. Why `[tags]` Make ElevenLabs Sound Unnatural (5 Root Causes & Fixes)
+## 1. Credit-Safe 4-Stage Recording Protocol (`SC-11`, `VO-08`, `H7`)
 
-1. **Wrong Model for `[tags]`:**
-   - **Only `eleven_v3` and `eleven_v4`** parse inline `[audio tags]`.
-   - `eleven_multilingual_v2`, `eleven_turbo_v2_5`, and `eleven_flash_v2_5` do **NOT** support `[tags]` — leaving `[whispers]` in text either gets read aloud literally or warps breath cadence. Strip all `[...]` tags when using v2/v2.5!
-2. **Over-Stacking Dramatic Tags + Low `Stability` + High `Style` ("Cải Lương" Overacting):**
-   - Viral `"In This Town"` narrators do **NOT** scream or hyperventilate from line 1. The comedy/tension comes from **deadpan, matter-of-fact delivery** over an absurd town rule.
-   - Stacking `[terrified][screaming][fast]` with `Stability = 0.0` and `Style > 0.40` causes `eleven_v3`/`v4` to crack, gasp unnaturally, and swing pitch erratically.
-   - **Fix:** Keep `Stability = 0.40–0.55` and `Style = 0.00–0.18` (`0.0` on `multilingual_v2`). Use at most **1 subtle delivery tag per paragraph**, never 3 tags in a row.
-3. **Mixing `[speaking quickly]` with Physiological Tags (`[whispers]`, `[yawns]`, `[sighs]`, `[laughs]`):**
-   - Empirically proven failure (`VOICE_SPEC v6.1`): combining `[speaking quickly]` or `[fast]` with `[whispers]`, `[yawns]`, or `[sighs]` creates robotic time-warped artifacts. Paragraphs containing whisper/yawn/laugh cues MUST omit speed tags.
-4. **Non-English or Physical Stage-Direction Tags:**
-   - Writing Vietnamese inside brackets (`[thì thầm]`, `[hốt hoảng]`) on `eleven_v3`/`v4` destabilizes Vietnamese lexical tones (dấu hỏi/ngã/nặng). Always write tags in **short English vocal-delivery terms** (`[whispers]`, `[curious]`, `[matter-of-fact]`).
-   - Never use physical camera/body actions (`[grinning]`, `[standing up]`, `[looking around]`) — `v3`/`v4` tries to invent sound effects or strange throat noises.
-5. **1-Line API Calls Without Context + Using `[fast]` Instead of Post-FX Silence Trimming:**
-   - Calling TTS on isolated 4-word lines makes every sentence drop `-8 to -10 semitones` at the period ("newsreader cadence") and rushes short punchlines (`6.2 words/s` vs `5.0 words/s`).
-   - Tags like `[fast, urgent]` barely raise raw WPM (`~185 WPM`) — they only make the voice sound panicked and breathless!
-   - **Fix:** Group **2–4 sentences (`80–350` chars) into one paragraph request** (passing `previous_text` and `next_text` on REST API), let the voice speak naturally, then clamp pauses (`0.10s` intra / `0.20s` sentence) + apply gentle `atempo = 1.12–1.22x` in FFmpeg **before** Whisper alignment.
+Never send an entire script to ElevenLabs at once: if 1 word has a strange inflection, regenerating a 1,800-character take wastes 1,800 credits and alters lines that were already good!
+
+1. **Sweet-Spot `tts_blocks` (`75–240` chars, `1–2` sentences each):**
+   - **Too long (`> 240` chars / whole script):** Expensive to re-roll; 1 bad word ruins a whole paragraph.
+   - **Too short (`< 60` chars / 3-word fragments):** Requires 30+ API calls and causes newsreader `-8 to -10 semitone` pitch drops on every fragment.
+   - **Sweet spot (`75–240` chars, `4–12` blocks per Short):** Natural breath flow, only `6–10` blocks per Short, and any retake costs only ~`140` credits while keeping all other blocks cached (`0` credits)!
+2. **Stage 1 — `--mode preview` (`0` credits, Gate `G2`):** Generates `qa/tts_preview.md` showing every `B01..Bnn`, its exact `[tags]`, and total char budget for user approval BEFORE spending any credits.
+3. **Stage 2 — `--mode sample` (~`80–160` credits, Gate `G3` Audition):** Synthesizes **ONLY 1 sentence** (`qa/voice_sample.mp3`). User listens and approves via `rv_cli.py voice approve-sample --quote "..."` (`gates/G3.sample.json`).
+4. **Stage 3 & 4 — `--mode block` / `--mode remaining` -> `--mode assemble`:** Synthesizes approved blocks individually (SHA-1 cached in `.cache/elevenlabs/`), trims silences + speeds up audio FIRST, and runs Whisper alignment SECOND (`VO-03`).
 
 ---
 
-## 2. Two Proven Presets Supported by `scripts/elevenlabs_tts.py`
+## 2. How to Tag Naturally on ElevenLabs (`VO-07` Cheat Sheet)
 
-| Preset | Model | Sliders (`stability` / `similarity` / `style`) | Tag Rule | Best For |
-| :--- | :--- | :--- | :--- | :--- |
-| **`intown_natural`** *(Recommended for Vietnamese & Deadpan EN)* | `eleven_multilingual_v2` | `0.52` / `0.78` / `0.00` (`speaker_boost: true`) | **Zero `[tags]`** (auto-stripped by script). Control rhythm purely with `,`, `...`, connective words (*"và"*, *"thế nên"*), and `previous_text` / `next_text` continuity. | Cleanest Vietnamese tones & natural deadpan `"Ở thị trấn này..."` / `"In this town..."` narration with zero theatrical glitches. |
-| **`v3_storyteller`** *(Expressive Paragraph Mode)* | `eleven_v3` or `eleven_v4` | `0.45` / `0.75` / `0.15` (`speaker_boost: true`) | **Max 1 subtle English vocal tag at paragraph start** from the safe allowlist: `[matter-of-fact]`, `[curious]`, `[playful]`, `[serious]`, `[tense]`, `[ominous]`, `[warm]`, `[deadpan]`, `[whispers]`. | English or bilingual character-driven turns where a subtle whisper or deadpan punchline is needed. |
+### Rule A — Match `[tags]` to the Model
+| Preset | Model | Sliders (`stability` / `similarity` / `style`) | Tag Policy |
+| :--- | :--- | :--- | :--- |
+| **`v3_storyteller` / `v4_storyteller`** | `eleven_v3` / `eleven_v4` | `0.45–0.48` / `0.75` / `0.12–0.15` | **Supports `[tags]`!** Use at most **1 subtle English vocal tag** at block/clause start. |
+| **`intown_natural`** | `eleven_multilingual_v2` | `0.52` / `0.78` / `0.00` | **Zero `[tags]`!** `v2` does NOT parse tags (reads them aloud or warps Vietnamese tones). Shape delivery with `,`, `...`, and `previous_text`/`next_text`. |
 
-> **Note on Antigravity's `ElevenLabs` MCP (`creative_generate_speech`) vs Direct REST (`scripts/elevenlabs_tts.py`):**
-> - The `ElevenLabs` MCP tool `creative_generate_speech` (`model_id: "eleven_v4"` or `"eleven_multilingual_v2"`) is great for auditioning voices via `creative_list_voices` and generating quick takes on the canvas, **but it does not expose `stability`/`style` sliders or `previous_text`/`with-timestamps`**.
-> - For full episode production with locked sliders, `previous_text` continuity, SHA-1 caching, and automatic tag-stripped alignment, run `python scripts/elevenlabs_tts.py` with `ELEVENLABS_API_KEY`.
+### Rule B — Safe English Vocal Tags Allowlist (`eleven_v3` / `eleven_v4`)
+Even when the script is in **Vietnamese**, `[tags]` MUST be written in **short ASCII English vocal cues**:
+- **Cold-open / Rule setup (`K1`):** `[matter-of-fact]`, `[deadpan]`, `[serious]`
+- **Curiosity / Clues (`K2`):** `[curious]`, `[warm]`, `[playful]`
+- **Escalating danger (`K3`):** `[tense]`, `[ominous]`, `[urgent]`
+- **Secret / Rule-hack (`K4`):** `[whispers]`, `[sighs]`, `[amused]`, `[proud]`
+- **Final callback (`K5`):** `[deadpan]`, `[chuckles]`
+
+### Rule C — 4 Hard Tag Bans Checked Automatically by `VO-07`
+1. **NO Vietnamese/non-ASCII inside `[...]`:** `[thì thầm]`, `[hốt hoảng]` corrupts Vietnamese tones on `v3`/`v4`.
+2. **NO tag stacking (`> 2` tags):** `[terrified][screaming][fast]` causes voice cracking and "cải lương" overacting. Viral `"In This Town"` works by deadpan contrast!
+3. **NO speed + physiological tag collision:** Never combine `[speaking quickly]`/`[fast]` with `[whispers]`, `[yawns]`, `[sighs]`, or `[laughs]` (causes robotic time-warping). Achieve brisk pace via FFmpeg silence trimming + `atempo = 1.15x` in `--mode assemble` instead!
+4. **NO physical camera/body actions:** Never write `[grinning]`, `[standing]`, `[walking]`, `[pointing]` (`v3`/`v4` invents weird throat noises).
 
 ---
 
-## 3. Punctuation & Text Formatting Rules That Beat `[tags]` Every Time
-1. **Prevent Falling "Newsreader" Endings:** Join setup clauses with *"and"* / *"so"* (or *"nên"*, *"mà"* in Vietnamese) instead of chopping every 5 words with a period `.`. Save hard periods for the rule line, the twist, and the final callback.
-2. **Spell Numbers & Units Out:** Write `"ba mươi phân"` / `"forty-six times a day"` / `"two a.m."` in the TTS text (keep `"30cm"` / `"46"` in display captions) so TTS never slurs digits at `1.2x` speed.
-3. **Single Payoff Emphasis:** Capitalize at most **1 payoff word** at the end of key twist lines (`"Out COLD"`, `"không bao giờ DỪNG"`), never whole sentences (ALL-CAPS words >= 2 chars risk acronym spelling unless normalized).
+## 3. Text Formatting Tips That Save Retakes
+1. **Spell Numbers & Abbreviations Out in `tts_text`:** Write `"ba mươi phân"` / `"một mét tư"` in `tts_text` (while keeping `"30cm"` / `"1m4"` in `lines[].text` for captions) so TTS never slurs digits.
+2. **Join Clauses Smoothly:** Connect setup clauses with `,` and *"nên"* / *"nhưng"* instead of chopping every 4 words with periods `.`.

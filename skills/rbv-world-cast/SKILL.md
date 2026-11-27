@@ -1,11 +1,11 @@
 ---
 name: rbv-world-cast
-description: Use when building Roblox Studio places, sanitizing Creator Store kits, dressing R6/R15 catalog characters, attaching 400 PPS SurfaceGui faces, or configuring @Gneef Future ShadowMap lighting for Gate G4 — enforces Master_Gneef_Future_Baseplate.rbxlx, blocks Fabric 3D-box clothing tells, and verifies WD-01..WD-10.
+description: Use when building Roblox Studio places, sanitizing Creator Store kits, dressing R6/R15 catalog characters, attaching 400 PPS SurfaceGui faces, or configuring @Gneef Future ShadowMap lighting for Gate G4 after Gate G3 voice passes — enforces Master_Gneef_Future_Baseplate.rbxlx, blocks Fabric 3D-box clothing tells, and verifies WD-01..WD-10.
 ---
 
 # rbv-world-cast · Gate `G4` (Studio World, Catalog Cast & `@Gneef` Future Lighting)
 
-Read `standards/lighting_and_camera.json`, `engine/roblox/GneefFutureLighting.luau`, `engine/roblox/RigAndFaceKit.luau`, and `references/studio-pitfalls.md` before building any set or character.
+Unlocks ONLY after Gate `G3` (ElevenLabs Voice & Master-Clock `words.json`) passes in `gates/log.jsonl` (`H3` Voice-First Lock). Read `standards/lighting_and_camera.json`, `engine/roblox/GneefFutureLighting.luau`, `engine/roblox/RigAndFaceKit.luau`, and `references/studio-pitfalls.md` before building any set or character.
 
 ## 1. Baseplate & `@Gneef` Future Lighting (`WD-01`, `WD-02`, `WD-08`, `WD-09`)
 1. Always open `engine/place/Master_Gneef_Future_Baseplate.rbxlx` in Roblox Studio (`Lighting.Technology = Future`, `AvatarJointUpgrade = Disabled`, `StreamingEnabled = false` pre-baked in XML).

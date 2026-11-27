@@ -1,13 +1,13 @@
-"""rv_lint.py — Deterministic Anti-Bypass Domain Linters & 5-Pillar Gate Evaluator for roblox-video-skills v1.0.0.
+"""rv_lint.py — Deterministic Anti-Bypass Domain Linters & 5-Pillar Gate Evaluator for roblox-video-skills v1.1.0.
 
-Implements 60 lint IDs across 7 domains:
-  Script (`SC-01..SC-10`): 5-Knot Rule-Hack spine, cold-open 0.00s active physical rule, 3 planted clues -> payoff, word budget, zero em-dashes, zero preachy ending.
-  Voice (`VO-01..VO-06`): Master-clock audio checks, sample rate, max gap <= 450ms, WPM/SPM corridor, alignment freshness (words.json mtime >= narration.wav mtime), coverage >= 98%.
+Implements 62 lint IDs across 7 linear Voice-First gates (G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7):
+  Script (`SC-01..SC-11`): 5-Knot Rule-Hack spine, cold-open 0.00s active physical rule, 3 planted clues -> payoff, word budget, zero em-dashes, zero preachy ending, plus SC-11 sweet-spot ElevenLabs `tts_blocks` (`75-240` chars, `1-2` sentences, `qa/tts_preview.md` pre-approval sheet).
+  Voice (`VO-01..VO-08`): Master-clock audio checks, sample rate, max gap <= 450ms, WPM/SPM corridor, alignment freshness (words.json mtime >= narration.wav mtime), VO-07 ElevenLabs tag hygiene, plus VO-08 1-sentence sample approval (`gates/G3.sample.json`) & per-block synthesis manifest (`qa/voice_blocks_manifest.json`).
   World & Cast (`WD-01..WD-10`): Master_Gneef_Future_Baseplate.rbxlx XML Future=4 & JointUpgrade=1 check, hard ban on `Enum.Material.Fabric` 3D clothing box shells, ban `WeldConstraint` on face cards, `SurfaceGui` >= 350 PPS, `AlwaysOnTop == false`, Creator Store script sanitizer check, BloomThreshold >= 2.0, night CamFill >= 0.40, cast & set sheets on disk.
   Shots & Camera (`SH-01..SH-12`): Word-locked timeline coverage, median/max shot cadence, living-town multi-actor ratio (35-75%), close-up cap (7-25%), base FOV (52-70 deg), player-cam height (6.5-13.5 studs), actor spacing >= 3.5 studs, face yaw <= 40 deg, 90-degree vertical roll enabled, camera moving ratio >= 80%.
   Audio & Captions (`AU-01..AU-05`): Loudness (-15..-13 LUFS), true peak (<= -1.0 dBTP), SFX density (0.7-1.8/s) & 350ms anti-repeat window, ASS safe zone MarginV (480-640) & 1-3 words/card & zero em-dash.
-  Delivery (`DL-01..DL-05`): Upright 1080x1920 aspect verification (catches un-rotated 1920x1080 sideways video!), FPS >= 30, encoded audio stream present, duration match vs narration.wav (+/-0.6s), 12-frame `qa/final_check.jpg` spot sheet on disk.
-  Role Logs & Blind Reviews (`LG-01..LG-12`): SHA-256 hash chain, init->step->complete lifecycle, input/output file SHA freshness, domain CI cross-check, `executor != reviewer` separation of duties, 100% blind shot review coverage, `gates/G*.review.md` + verbatim `user_quote` on G1/G2/G4.
+  Delivery (`DL-01..DL-05`): Upright 1080x1920 aspect verification (catches un-rotated 1920x1080 sideways video!), FPS >= 30, encoded audio stream present, duration match vs narration.wav (+/-1.5s), 12-frame `qa/final_check.jpg` spot sheet on disk.
+  Role Logs & Blind Reviews (`LG-01..LG-12`): SHA-256 hash chain, init->step->complete lifecycle, input/output file SHA freshness, domain CI cross-check, `executor != reviewer` separation of duties, 100% blind shot review coverage, `gates/G*.review.md` + verbatim `user_quote` on G1/G2/G3/G4.
 """
 from __future__ import annotations
 
@@ -23,16 +23,17 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+# Strict Voice-First Linear Top Pipeline: G1 -> G2 -> G3 (ElevenLabs Voice) -> G4 (Studio World) -> G5 -> G6 -> G7
 GATE_DEPS: dict[str, set[str]] = {
     "G1": set(),
     "G2": {"G1"},
     "G3": {"G2"},
-    "G4": {"G1"},
+    "G4": {"G3"},
     "G5": {"G3", "G4"},
     "G6": {"G3", "G5"},
     "G7": {"G5", "G6"},
 }
-USER_APPROVAL_GATES = {"G1", "G2", "G4"}
+USER_APPROVAL_GATES = {"G1", "G2", "G3", "G4"}
 BLIND_REVIEW_GATES = {"G5"}
 STAGE_DOMAIN = {
     "G1": "brief",
@@ -106,8 +107,32 @@ def _save_report(ep_root: Path, rel_path: str, domain: str, issues: list[dict[st
     return report
 
 
+def _check_elevenlabs_tags(label: str, raw_tts: str, tts_model: str, tag_cfg: dict[str, Any], enforce_zero_model: bool) -> list[dict[str, str]]:
+    found: list[dict[str, str]] = []
+    tags = [m.strip("[]").strip() for m in re.findall(r"\[[^\]]+\]", raw_tts)]
+    if not tags:
+        return found
+    zero_models = set(tag_cfg.get("zero_tag_models") or [])
+    banned_stage = set(tag_cfg.get("banned_stage_tags") or [])
+    no_speed_with = set(tag_cfg.get("forbid_speed_tag_with") or [])
+    if enforce_zero_model and tts_model in zero_models:
+        found.append(_issue("VO-07", f"{label} has [{tags[0]}] with zero-tag model '{tts_model}' (v2/v2.5 reads tags aloud or warps prosody!)."))
+    if len(tags) > int(tag_cfg.get("max_tags_per_line", 2)):
+        found.append(_issue("VO-07", f"{label} stacks {len(tags)} [tags] (max 2) — causes unnatural ElevenLabs overacting."))
+    low_tags = [t.lower() for t in tags]
+    for t in tags:
+        if any(ord(ch) > 127 for ch in t):
+            found.append(_issue("VO-07", f"{label} has non-ASCII/Vietnamese tag '[{t}]' — breaks ElevenLabs v3/v4 tones; use short English vocal tags."))
+    for lt in low_tags:
+        if any(bs in lt for bs in banned_stage):
+            found.append(_issue("VO-07", f"{label} uses physical stage direction '[{lt}]' instead of vocal delivery cue."))
+    if any(s in " ".join(low_tags) for s in ("speaking quickly", "fast")) and any(ns in " ".join(low_tags) for ns in no_speed_with):
+        found.append(_issue("VO-07", f"{label} combines speed tag with whisper/yawn/sigh/laugh — causes robotic time-warp artifacts."))
+    return found
+
+
 # ---------------------------------------------------------------------------
-# 1. Brief & Script CI (SC-01..SC-10)
+# 1. Brief & Script CI (SC-01..SC-11 + VO-07 pre-spend tag hygiene)
 # ---------------------------------------------------------------------------
 def lint_brief(ep_root: Path) -> dict[str, Any]:
     issues: list[dict[str, str]] = []
@@ -135,7 +160,8 @@ def lint_script(ep_root: Path) -> dict[str, Any]:
     issues: list[dict[str, str]] = []
     meta = load_ep_meta(ep_root)
     stds = load_standards(ep_root)
-    track_cfg = stds["pacing"]["tracks"].get(meta.get("track", "flagship"), stds["pacing"]["tracks"]["flagship"])
+    track_name = str(meta.get("track", "flagship"))
+    track_cfg = stds["pacing"]["tracks"].get(track_name, stds["pacing"]["tracks"]["flagship"])
     lang = meta.get("lang", "vi")
 
     sp = ep_root / "script.json"
@@ -182,7 +208,7 @@ def lint_script(ep_root: Path) -> dict[str, Any]:
     min_words = int((dur_min / 60.0) * rate_bounds[0] * 0.85)
     max_words = int((dur_max / 60.0) * rate_bounds[1] * 1.15)
     if not (min_words <= len(tokens) <= max_words):
-        issues.append(_issue("SC-08", f"Token count {len(tokens)} outside track '{meta.get('track')}' corridor [{min_words}, {max_words}]."))
+        issues.append(_issue("SC-08", f"Token count {len(tokens)} outside track '{track_name}' corridor [{min_words}, {max_words}]."))
 
     if "\u2014" in full_text or "--" in full_text:
         issues.append(_issue("SC-09", "Forbidden em-dash ('—') or '--' found in spoken script lines."))
@@ -195,42 +221,62 @@ def lint_script(ep_root: Path) -> dict[str, Any]:
     if any(p in last_text for p in ("and that's when i learned", "the moral is", "bài học rút ra là")):
         issues.append(_issue("SC-10", "Last line contains banned preachy moral lecture."))
 
-    # VO-07 (checked at script stage too so bad ElevenLabs tags never burn TTS credits!):
+    # VO-07: Pre-spend ElevenLabs tag hygiene on lines & tts_blocks
     tag_cfg = stds["voice"].get("elevenlabs_tag_hygiene") or {}
-    tts_model = str(data.get("tts_model") or "eleven_multilingual_v2")
-    zero_models = set(tag_cfg.get("zero_tag_models") or [])
-    banned_stage = set(tag_cfg.get("banned_stage_tags") or [])
-    no_speed_with = set(tag_cfg.get("forbid_speed_tag_with") or [])
+    tts_model = str(data.get("tts_model") or "eleven_v3")
     for idx, ln in enumerate(lines):
         raw_tts = str(ln.get("tts_text") or ln.get("text") or "")
-        tags = [m.strip("[]").strip() for m in re.findall(r"\[[^\]]+\]", raw_tts)]
-        if not tags:
-            continue
-        if tts_model in zero_models and ln.get("tts_text") is not None:
-            issues.append(_issue("VO-07", f"Line #{idx + 1} has [{tags[0]}] in tts_text with model '{tts_model}' (v2/v2.5 reads tags aloud or warps prosody!)."))
-        if len(tags) > int(tag_cfg.get("max_tags_per_line", 2)):
-            issues.append(_issue("VO-07", f"Line #{idx + 1} stacks {len(tags)} [tags] (max 2) — causes unnatural ElevenLabs overacting."))
-        low_tags = [t.lower() for t in tags]
-        for t in tags:
-            if any(ord(ch) > 127 for ch in t):
-                issues.append(_issue("VO-07", f"Line #{idx + 1} has non-ASCII/Vietnamese tag '[{t}]' — breaks ElevenLabs v3/v4 tones; use short English vocal tags."))
-        for lt in low_tags:
-            if any(bs in lt for bs in banned_stage):
-                issues.append(_issue("VO-07", f"Line #{idx + 1} uses physical stage direction '[{lt}]' instead of vocal delivery cue."))
-        if any(s in " ".join(low_tags) for s in ("speaking quickly", "fast")) and any(ns in " ".join(low_tags) for ns in no_speed_with):
-            issues.append(_issue("VO-07", f"Line #{idx + 1} combines speed tag with whisper/yawn/sigh/laugh — causes robotic time-warp artifacts."))
+        issues.extend(_check_elevenlabs_tags(f"Line #{idx + 1}", raw_tts, tts_model, tag_cfg, ln.get("tts_text") is not None))
 
-    return _save_report(ep_root, DOMAIN_REPORT_FILE["script"], "script", issues, {"line_count": len(lines), "token_count": len(tokens), "emph_count": emph_count})
+    # SC-11: Sweet-spot ElevenLabs `tts_blocks` + pre-approval sheet `qa/tts_preview.md`
+    chunk_cfg = stds["voice"].get("elevenlabs_chunk_corridor") or {}
+    provider = str(data.get("tts_provider") or chunk_cfg.get("default_provider", "elevenlabs")).lower()
+    tts_blocks = data.get("tts_blocks")
+    if provider == "elevenlabs" and chunk_cfg.get("require_tts_blocks", True):
+        b_bounds = (chunk_cfg.get("blocks_count_by_track") or {}).get(track_name, [4, 16])
+        if not isinstance(tts_blocks, list) or not tts_blocks:
+            issues.append(_issue("SC-11", "script.json missing 'tts_blocks'! Segment script into sweet-spot ElevenLabs blocks (75-240 chars) with [tags] for user approval before G3."))
+        else:
+            if not (b_bounds[0] <= len(tts_blocks) <= b_bounds[1]):
+                issues.append(_issue("SC-11", f"tts_blocks count {len(tts_blocks)} outside sweet-spot corridor {b_bounds} (never 1 giant block that burns credits, nor too many tiny calls)."))
+            c_min = int(chunk_cfg.get("block_chars_min", 75))
+            tail_min = int(chunk_cfg.get("tail_block_chars_min", 40))
+            c_max = int(chunk_cfg.get("block_chars_max", 240))
+            s_max = int(chunk_cfg.get("block_sentences_max", 2))
+            for b_idx, blk in enumerate(tts_blocks):
+                bid = str(blk.get("id") or f"B{b_idx + 1:02d}")
+                b_txt = str(blk.get("tts_text") or "").strip()
+                issues.extend(_check_elevenlabs_tags(f"Block {bid}", b_txt, tts_model, tag_cfg, True))
+                clean_b = re.sub(r"\s+", " ", re.sub(r"\[[^\]]+\]", "", b_txt)).strip()
+                eff_min = tail_min if b_idx == len(tts_blocks) - 1 else c_min
+                if not (eff_min <= len(b_txt) <= c_max):
+                    issues.append(_issue("SC-11", f"Block {bid} length {len(b_txt)} chars outside [{eff_min}, {c_max}] sweet-spot corridor."))
+                sents = [p.strip() for p in re.split(r"[.!?]+", clean_b.replace("...", " ")) if p.strip()]
+                if len(sents) > s_max + 1:
+                    issues.append(_issue("SC-11", f"Block {bid} packs {len(sents)} sentences (keep 1-{s_max} sentences per block so retakes stay surgical)."))
+
+        prev_md = ep_root / "qa" / "tts_preview.md"
+        if chunk_cfg.get("require_preview_before_g2_pass", True):
+            if not prev_md.is_file() or prev_md.stat().st_size < 64:
+                issues.append(_issue("SC-11", "Missing 'qa/tts_preview.md'! Run 'python scripts/elevenlabs_tts.py --mode preview' (0 credits) and show [tags] + block breakdown to user before G2 pass."))
+            elif prev_md.stat().st_mtime + 0.001 < sp.stat().st_mtime:
+                issues.append(_issue("SC-11", "'qa/tts_preview.md' is older than script.json! Re-run 'elevenlabs_tts.py --mode preview' so user sees latest [tags]."))
+
+    return _save_report(
+        ep_root, DOMAIN_REPORT_FILE["script"], "script", issues,
+        {"line_count": len(lines), "token_count": len(tokens), "emph_count": emph_count, "tts_blocks": len(tts_blocks) if isinstance(tts_blocks, list) else 0},
+    )
 
 
 # ---------------------------------------------------------------------------
-# 2. Voice & Master-Clock Alignment CI (VO-01..VO-06)
+# 2. Voice & Master-Clock Alignment CI (VO-01..VO-08)
 # ---------------------------------------------------------------------------
 def lint_voice(ep_root: Path) -> dict[str, Any]:
     issues: list[dict[str, str]] = []
     meta = load_ep_meta(ep_root)
     stds = load_standards(ep_root)
-    track_cfg = stds["pacing"]["tracks"].get(meta.get("track", "flagship"), stds["pacing"]["tracks"]["flagship"])
+    track_name = str(meta.get("track", "flagship"))
+    track_cfg = stds["pacing"]["tracks"].get(track_name, stds["pacing"]["tracks"]["flagship"])
     lang = meta.get("lang", "vi")
 
     wav_p = ep_root / "narration.wav"
@@ -261,7 +307,7 @@ def lint_voice(ep_root: Path) -> dict[str, Any]:
 
     dur_min, dur_max = track_cfg["duration_sec"]
     if not (dur_min <= dur_sec <= dur_max):
-        issues.append(_issue("VO-04", f"narration.wav duration {dur_sec:.2f}s outside track '{meta.get('track')}' corridor [{dur_min}, {dur_max}]s."))
+        issues.append(_issue("VO-04", f"narration.wav duration {dur_sec:.2f}s outside track '{track_name}' corridor [{dur_min}, {dur_max}]s."))
 
     max_gap_s = stds["pacing"]["speech"]["max_gap_ms"] / 1000.0
     worst_gap = 0.0
@@ -281,14 +327,42 @@ def lint_voice(ep_root: Path) -> dict[str, Any]:
         issues.append(_issue("VO-06", f"Measured speech pace {wpm:.1f} tokens/min outside corridor {rate_bounds}."))
 
     sp = ep_root / "script.json"
+    chunk_cfg = stds["voice"].get("elevenlabs_chunk_corridor") or {}
     if sp.is_file():
-        s_lines = load_json(sp).get("lines") or []
+        sdata = load_json(sp)
+        s_lines = sdata.get("lines") or []
         s_tokens = [w for l in s_lines for w in re.split(r"\s+", re.sub(r"\*", "", str(l.get("text") or "")).strip()) if w]
         cov = len(words) / max(1, len(s_tokens))
         if cov < stds["pacing"]["speech"]["min_word_alignment_coverage"]:
             issues.append(_issue("VO-06", f"Word alignment coverage {cov:.2%} < {stds['pacing']['speech']['min_word_alignment_coverage']:.0%}."))
 
-    return _save_report(ep_root, DOMAIN_REPORT_FILE["voice"], "voice", issues, {"duration_sec": round(dur_sec, 3), "sample_rate": sr, "wpm": round(wpm, 1), "max_gap_ms": round(worst_gap * 1000, 1)})
+        # VO-08: Verify 1-sentence sample user approval + per-block synthesis manifest for ElevenLabs
+        provider = str(sdata.get("tts_provider") or chunk_cfg.get("default_provider", "elevenlabs")).lower()
+        if provider == "elevenlabs" and chunk_cfg.get("require_one_sentence_sample_approval", True):
+            samp_json = ep_root / "gates" / "G3.sample.json"
+            samp_mp3 = ep_root / "qa" / "voice_sample.mp3"
+            man_json = ep_root / "qa" / "voice_blocks_manifest.json"
+            if not samp_mp3.is_file() or samp_mp3.stat().st_size < 128:
+                issues.append(_issue("VO-08", "Missing 1-sentence audition sample 'qa/voice_sample.mp3' (elevenlabs_tts.py --mode sample)."))
+            if not samp_json.is_file():
+                issues.append(_issue("VO-08", "Missing 'gates/G3.sample.json'! User must approve the 1-sentence sample ('rv_cli.py voice approve-sample') before full block synthesis."))
+            else:
+                srec = load_json(samp_json)
+                if len(str(srec.get("user_quote") or "").strip()) < 2:
+                    issues.append(_issue("VO-08", "'gates/G3.sample.json' missing verbatim user_quote."))
+            expected_blocks = len(sdata.get("tts_blocks") or [])
+            if not man_json.is_file():
+                issues.append(_issue("VO-08", "Missing per-block manifest 'qa/voice_blocks_manifest.json' — monolithic single-shot ElevenLabs synthesis is forbidden!"))
+            else:
+                mrec = load_json(man_json)
+                done_b = int(mrec.get("completed_blocks") or len(mrec.get("blocks") or []))
+                if expected_blocks and done_b < expected_blocks:
+                    issues.append(_issue("VO-08", f"Per-block manifest has {done_b}/{expected_blocks} completed blocks."))
+
+    return _save_report(
+        ep_root, DOMAIN_REPORT_FILE["voice"], "voice", issues,
+        {"duration_sec": round(dur_sec, 3), "sample_rate": sr, "wpm": round(wpm, 1), "max_gap_ms": round(worst_gap * 1000, 1)},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -346,7 +420,6 @@ def lint_world(ep_root: Path) -> dict[str, Any]:
         if not pl.get("creator_store_scripts_stripped", False):
             issues.append(_issue("WD-07", f"Place '{pl.get('id')}' must confirm creator_store_scripts_stripped == true."))
 
-    # Scan episode/*.luau for cheap LLM-Luau tells!
     ep_luau_dir = ep_root / "episode"
     if ep_luau_dir.is_dir():
         for lf in sorted(ep_luau_dir.rglob("*.luau")):
@@ -473,7 +546,6 @@ def lint_shots(ep_root: Path) -> dict[str, Any]:
     if not sheet_files or any(p.stat().st_size < 512 for p in sheet_files):
         issues.append(_issue("SH-12", "Missing rehearsal/contact sheet visual evidence in qa/shots_contact*.jpg or qa/rehearsal/*.jpg."))
 
-    # Write blind review manifest so G5 reviewer knows exact shot IDs
     man_p = ep_root / "qa" / "blind_review" / "manifest.json"
     man_p.parent.mkdir(parents=True, exist_ok=True)
     man_p.write_text(json.dumps({"shot_ids": [str(sh.get("id", idx + 1)) for idx, sh in enumerate(shots)]}, indent=2) + "\n", encoding="utf-8")
@@ -668,7 +740,6 @@ def lint_logs(ep_root: Path, stage: str, role_filter: str = "all") -> dict[str, 
                 exec_actors.add(actor)
             elif r == "reviewer":
                 rev_actors.add(actor)
-            # Verify output file SHA freshness on latest complete/step
             for f_rel, recorded_sha in (x.get("output_hashes") or {}).items():
                 fp = ep_root / f_rel
                 if not fp.is_file():
@@ -676,14 +747,12 @@ def lint_logs(ep_root: Path, stage: str, role_filter: str = "all") -> dict[str, 
                 elif sha256_file(fp) != recorded_sha:
                     issues.append(_issue("LG-06", f"Logged output file '{f_rel}' changed after '{r}' logged it (stale SHA!)."))
 
-    # LG-05: Domain CI report must exist and be ok == true
     dom = STAGE_DOMAIN.get(stage)
     if dom and dom in DOMAIN_REPORT_FILE and role_filter in ("all", "executor"):
         rp = ep_root / DOMAIN_REPORT_FILE[dom]
         if not rp.is_file() or not load_json(rp).get("ok"):
             issues.append(_issue("LG-05", f"Domain CI report '{DOMAIN_REPORT_FILE[dom]}' is missing or failing for {stage}."))
 
-    # LG-08 & LG-09: Separation of duties + 100% shot coverage on blind review gates
     if stage in BLIND_REVIEW_GATES and role_filter in ("all", "reviewer"):
         overlap = exec_actors & rev_actors
         if overlap:
@@ -725,7 +794,6 @@ def check_gate(ep_root: Path, gate: str, for_pass: bool = False, orchestrator_id
         issues.append(_issue("LG-10", f"Unknown gate '{gate}'."))
         return {"gate": gate, "ok": False, "issues": issues}
 
-    # Check upstream gate dependencies
     passed: set[str] = set()
     glog = ep_root / "gates" / "log.jsonl"
     if glog.is_file():
@@ -738,7 +806,6 @@ def check_gate(ep_root: Path, gate: str, for_pass: bool = False, orchestrator_id
     if missing_deps:
         issues.append(_issue("LG-10", f"Cannot pass {gate} before upstream gate(s) {missing_deps} pass."))
 
-    # Pillar 1: Live Domain CI re-verification
     dom = STAGE_DOMAIN[gate]
     dom_fn = {
         "brief": lint_brief,
@@ -755,11 +822,9 @@ def check_gate(ep_root: Path, gate: str, for_pass: bool = False, orchestrator_id
             if it["severity"] == "error":
                 issues.append(it)
 
-    # Pillars 2 & 3: Executor + Reviewer Log-CI
     log_res = lint_logs(ep_root, gate, "all")
     issues.extend(log_res.get("issues", []))
 
-    # Pillar 4: gates/G*.review.md + verbatim user_quote on G1, G2, G4 + orchestrator separation
     rev_md = ep_root / "gates" / f"{gate}.review.md"
     if not rev_md.is_file() or rev_md.stat().st_size < 32:
         issues.append(_issue("LG-11", f"Missing orchestrator sign-off file 'gates/{gate}.review.md'."))

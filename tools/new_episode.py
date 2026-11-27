@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""new_episode.py — Scaffold a clean anti-bypass Roblox story-video episode workspace."""
+"""new_episode.py — Scaffold a clean anti-bypass Roblox story-video episode workspace (v1.1.0)."""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +17,6 @@ def scaffold(dest: Path, track: str, lang: str) -> None:
         raise FileExistsError(f"Episode already exists at {dest}")
     dest.mkdir(parents=True, exist_ok=True)
 
-    # Copy read-only standards, scripts, and Roblox Luau/Baseplate engine
     shutil.copytree(SUITE_ROOT / "standards", dest / "standards", dirs_exist_ok=True)
     shutil.copytree(SUITE_ROOT / "engine" / "scripts", dest / "scripts", dirs_exist_ok=True)
     shutil.copytree(SUITE_ROOT / "engine" / "place", dest / "engine" / "place", dirs_exist_ok=True)
@@ -28,7 +27,7 @@ def scaffold(dest: Path, track: str, lang: str) -> None:
 
     meta = {
         "suite": "roblox-video-skills",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "track": track,
         "lang": lang,
         "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),

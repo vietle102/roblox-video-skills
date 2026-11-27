@@ -1,12 +1,13 @@
-"""Antigravity native lifecycle hook guard for roblox-video-skills v1.0.0.
+"""Antigravity native lifecycle hook guard for roblox-video-skills v1.1.0.
 
-Enforces 6 hard PreToolUse anti-bypass invariants inside `.rbv_episode.json` workspaces:
+Enforces 7 hard PreToolUse anti-bypass invariants inside `.rbv_episode.json` workspaces:
   H1: Block writes/edits to read-only suite files copied into an episode (`standards/`, `scripts/`, `engine/`, `.rbv_episode.json`).
-  H2: Block direct writes/edits to immutable role logs, gate logs, review summaries, and generated CI JSON reports.
-  H3: Block out-of-order phase edits before upstream gates pass in `gates/log.jsonl` (`G1 -> G2 -> G3||G4 -> G5 -> G6 -> G7`).
-  H4: Block shell redirections or mutating `python -c` / `node -e` one-liners targeting protected logs, gates, or CI reports (allowing read-only diagnostic probes).
+  H2: Block direct writes/edits to immutable role logs, gate logs, voice sample approvals, review summaries, and generated CI JSON reports.
+  H3: Block out-of-order phase edits before upstream gates pass in `gates/log.jsonl` — strictly Voice-First (`G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7`; Studio world/cast locked until G3 Voice passes!).
+  H4: Block shell redirections or mutating `python -c` / `node -e` one-liners targeting protected logs, gates, voice sample approvals, or CI reports (allowing read-only diagnostic probes).
   H5: Block final upright delivery (`capture_90deg_win.py finish` / `rv_cli.py deliver`) unless `G1..G6` have all passed.
   H6: Verify `transcriptPath` proves `read_file`/`view_file` opened real on-disk visual JPEG/PNG evidence (`> 0 B`) before allowing blind review submission or passing visual gates (`G4`, `G5`, `G7`).
+  H7: ElevenLabs Credit-Protection Guard — blocks direct raw `api.elevenlabs.io` bypasses, blocks `--mode sample` before `G2` (user approval of script + `[tags]`), and blocks multi-block synthesis (`--mode block|remaining`) until the 1-sentence sample is approved in `gates/G3.sample.json`.
 
 Strictly scoped to directories containing `.rbv_episode.json` or `.rbv_suite.json` — zero interference with `story-video-skills` (`.episode.json`) or normal codebases.
 """
@@ -32,6 +33,8 @@ READONLY_FILES = {
 IMMUTABLE_CI_PREFIXES = ("logs/", "qa/review/")
 IMMUTABLE_CI_FILES = {
     "gates/log.jsonl",
+    "gates/G3.sample.json",
+    "qa/voice_blocks_manifest.json",
     "qa/script_lint.json",
     "qa/voice_report.json",
     "qa/world_report.json",
@@ -223,24 +226,27 @@ def _check_write_or_edit(payload: dict) -> None:
         )
         return
 
-    # H2: Immutable logs, review summaries & CI JSON reports
+    # H2: Immutable logs, sample approval lock, review summaries & CI JSON reports
     if any(rel.startswith(p) for p in IMMUTABLE_CI_PREFIXES) or rel in IMMUTABLE_CI_FILES:
         _deny(
             f"[RBV-GUARD H2] Direct edits to '{rel}' are forbidden. "
-            f"Use 'python scripts/rv_cli.py log|ci|review|gate' commands only."
+            f"Use 'python scripts/rv_cli.py log|ci|voice|review|gate' commands only."
         )
         return
 
-    # H3: Upstream gate dependency lock (G1 -> G2 -> G3||G4 -> G5 -> G6 -> G7)
+    # H3: Strict Voice-First upstream gate lock (G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7)
     passed = _passed_gates(ep_root)
     if rel == "script.json" and "G1" not in passed:
         _deny("[RBV-GUARD H3] Cannot edit 'script.json' before Gate G1 (brief) passes in gates/log.jsonl.")
         return
-    if rel.startswith("episode/world") or rel.startswith("episode/cast") or rel == "world_spec.json":
-        if "G1" not in passed:
-            _deny(f"[RBV-GUARD H3] Cannot edit world/cast file '{rel}' before Gate G1 (brief) passes.")
+    if rel.startswith("episode/") or rel == "world_spec.json":
+        if "G3" not in passed:
+            _deny(
+                f"[RBV-GUARD H3] Voice-First Lock: Cannot edit Roblox Studio world/cast file '{rel}' before Gate G3 "
+                f"(ElevenLabs voice & Master-Clock alignment) passes in gates/log.jsonl."
+            )
             return
-    if (rel == "shots.json" or rel.startswith("episode/shots") or rel.startswith("episode/director")) and not ({"G3", "G4"} <= passed):
+    if rel == "shots.json" and not ({"G3", "G4"} <= passed):
         missing = sorted({"G3", "G4"} - passed)
         _deny(f"[RBV-GUARD H3] Cannot edit '{rel}' before upstream gate(s) {missing} pass in gates/log.jsonl.")
         return
@@ -284,8 +290,8 @@ def _check_run_command(payload: dict) -> None:
 
     # H4: Shell & inline-script tampering guard (allows read-only python -c diagnostic probes)
     protected_target_re = (
-        r'(?:gates[\\/]log\.jsonl|logs[\\/][^\s"\']+\.jsonl|qa[\\/]review[\\/]|'
-        r'qa[\\/](?:script_lint|voice_report|world_report|shots_report|audio_report|deliver_report)\.json|'
+        r'(?:gates[\\/](?:log\.jsonl|G3\.sample\.json)|logs[\\/][^\s"\']+\.jsonl|qa[\\/]review[\\/]|'
+        r'qa[\\/](?:script_lint|voice_report|world_report|shots_report|audio_report|deliver_report|voice_blocks_manifest)\.json|'
         r'standards[\\/][^\s"\']+\.json|\.rbv_episode\.json)'
     )
     tamper_re = re.compile(
@@ -309,12 +315,48 @@ def _check_run_command(payload: dict) -> None:
     )
     if tamper_re.search(cmd) or is_inline_tamper:
         _deny(
-            "[RBV-GUARD H4] Direct shell or inline-script mutation of protected logs, gates/log.jsonl, qa/*_report.json, or standards/* is forbidden. "
+            "[RBV-GUARD H4] Direct shell or inline-script mutation of protected logs, gates/log.jsonl, gates/G3.sample.json, qa/*_report.json, or standards/* is forbidden. "
             "Use 'python scripts/rv_cli.py' commands only."
         )
         return
 
     passed = _passed_gates(ep_root)
+
+    # H7: ElevenLabs Credit-Protection Guard (no raw HTTP bypass, no pre-G2 spend, 1-sentence sample approval before multi-block!)
+    if re.search(r"api\.elevenlabs\.io", cmd, re.I) and "elevenlabs_tts.py" not in cmd:
+        _deny(
+            "[RBV-GUARD H7] Direct calls to api.elevenlabs.io outside 'scripts/elevenlabs_tts.py' are forbidden inside an episode workspace "
+            "to prevent burning ElevenLabs credits on unapproved monolithic takes."
+        )
+        return
+
+    if re.search(r"\belevenlabs_tts\.py\b", cmd, re.I):
+        if not re.search(r"(?:--help|-h)\b", cmd):
+            m_mode = re.search(r"--mode\s+([A-Za-z0-9_-]+)", cmd)
+            mode = (m_mode.group(1).lower() if m_mode else "")
+            if mode != "preview":
+                if "G2" not in passed:
+                    _deny(
+                        "[RBV-GUARD H7] Blocked ElevenLabs credit spend before Gate G2: present 'qa/tts_preview.md' "
+                        "(script blocks + [tags]) to the user and pass Gate G2 first."
+                    )
+                    return
+                if mode in ("block", "remaining", "assemble", ""):
+                    samp_ok = False
+                    samp_p = ep_root / "gates" / "G3.sample.json"
+                    if samp_p.is_file():
+                        try:
+                            srec = json.loads(samp_p.read_text(encoding="utf-8"))
+                            samp_ok = len(str(srec.get("user_quote") or "").strip()) >= 2
+                        except Exception:
+                            samp_ok = False
+                    if not samp_ok:
+                        _deny(
+                            "[RBV-GUARD H7] Credit Guard: You MUST synthesize ONLY 1 sentence first ('elevenlabs_tts.py --mode sample'), "
+                            "present 'qa/voice_sample.mp3' to the user, and record their approval via "
+                            "'python scripts/rv_cli.py voice approve-sample --quote \"...\"' before running '--mode block|remaining|assemble'."
+                        )
+                        return
 
     # H5: Final delivery requires G1..G6 PASS
     if re.search(r"\b(?:capture_90deg_win\.py\s+finish|rv_cli\.py\s+deliver)\b", cmd):

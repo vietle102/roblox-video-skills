@@ -3,6 +3,23 @@
   "join_multi_shot_sentences": true,
   "sample_rate_hz_min": 24000,
   "speed_multiplier_range": [1.10, 1.35],
+  "elevenlabs_chunk_corridor": {
+    "default_provider": "elevenlabs",
+    "require_tts_blocks": true,
+    "require_preview_before_g2_pass": true,
+    "require_one_sentence_sample_approval": true,
+    "forbid_single_shot_full_episode": true,
+    "block_chars_min": 75,
+    "tail_block_chars_min": 40,
+    "block_chars_max": 240,
+    "block_sentences_max": 2,
+    "sample_sentences_max": 1,
+    "sample_chars_max": 180,
+    "blocks_count_by_track": {
+      "sprint": [4, 12],
+      "flagship": [8, 24]
+    }
+  },
   "elevenlabs_tag_hygiene": {
     "tag_capable_models": ["eleven_v3", "eleven_v4"],
     "zero_tag_models": ["eleven_multilingual_v2", "eleven_turbo_v2_5", "eleven_flash_v2_5"],
@@ -28,8 +45,8 @@
       "min_pitch_spread_semitones": 10.0
     },
     "vn_storyteller": {
-      "recommended": ["VieNeu-TTS v3 Turbo (Hai Dang)", "Approved Actor Voice Clone (44.1/48 kHz)"],
-      "speed_multiplier": [1.18, 1.32]
+      "recommended": ["ElevenLabs Approved Voice ID (eleven_v3 / eleven_multilingual_v2)", "VieNeu-TTS v3 Turbo (Hai Dang)"],
+      "speed_multiplier": [1.15, 1.30]
     }
   }
 }
