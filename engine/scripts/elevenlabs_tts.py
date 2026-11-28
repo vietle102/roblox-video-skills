@@ -70,10 +70,19 @@ def find_ffmpeg() -> str:
     found = shutil.which("ffmpeg")
     if found:
         return found
-    for cand in (r"D:\mmo\tools\heo-video-runtime\bin\ffmpeg.exe", r"C:\Work\Tools\ffmpeg\bin\ffmpeg.exe"):
-        if Path(cand).is_file():
+    env_dir = os.environ.get("FFMPEG_DIR", "").strip()
+    for cand in (
+        str(Path(env_dir) / "ffmpeg.exe") if env_dir else "",
+        os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe"),
+        os.path.expandvars(r"%USERPROFILE%\scoop\shims\ffmpeg.exe"),
+        r"C:\ProgramData\chocolatey\bin\ffmpeg.exe",
+        r"C:\ffmpeg\bin\ffmpeg.exe",
+        r"C:\Work\Tools\ffmpeg\bin\ffmpeg.exe",
+        r"D:\mmo\tools\heo-video-runtime\bin\ffmpeg.exe",
+    ):
+        if cand and Path(cand).is_file():
             return cand
-    raise FileNotFoundError("ffmpeg not found.")
+    raise FileNotFoundError("ffmpeg not found. Install via 'winget install Gyan.FFmpeg' or set FFMPEG_DIR.")
 
 
 def clean_spoken_text(raw: str, strip_tags: bool) -> str:

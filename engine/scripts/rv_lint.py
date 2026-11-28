@@ -627,11 +627,21 @@ def _probe_video(ep_root: Path, mp4_path: Path) -> dict[str, Any]:
     meta_override = ep_root / "out" / "final.probe.json"
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
-        for base in (r"D:\mmo\tools\heo-video-runtime\bin", r"C:\Work\Tools\ffmpeg\bin"):
-            cand = Path(base) / "ffprobe.exe"
-            if cand.is_file():
-                ffprobe = str(cand)
-                break
+        env_dir = os.environ.get("FFMPEG_DIR", "").strip()
+        for base in (
+            env_dir,
+            os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links"),
+            os.path.expandvars(r"%USERPROFILE%\scoop\shims"),
+            r"C:\ProgramData\chocolatey\bin",
+            r"C:\ffmpeg\bin",
+            r"C:\Work\Tools\ffmpeg\bin",
+            r"D:\mmo\tools\heo-video-runtime\bin",
+        ):
+            if base:
+                cand = Path(base) / "ffprobe.exe"
+                if cand.is_file():
+                    ffprobe = str(cand)
+                    break
     if ffprobe and mp4_path.stat().st_size > 4096:
         try:
             res = subprocess.run(

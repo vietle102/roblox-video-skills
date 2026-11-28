@@ -61,7 +61,17 @@ def cmd_status(ep: Path, as_json: bool) -> int:
 
 
 def cmd_doctor(ep: Path, as_json: bool) -> int:
-    ffmpeg = shutil.which("ffmpeg") or next((p for p in (r"D:\mmo\tools\heo-video-runtime\bin\ffmpeg.exe", r"C:\Work\Tools\ffmpeg\bin\ffmpeg.exe") if Path(p).is_file()), None)
+    env_dir = os.environ.get("FFMPEG_DIR", "").strip()
+    ff_cands = [
+        str(Path(env_dir) / "ffmpeg.exe") if env_dir else "",
+        os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe"),
+        os.path.expandvars(r"%USERPROFILE%\scoop\shims\ffmpeg.exe"),
+        r"C:\ProgramData\chocolatey\bin\ffmpeg.exe",
+        r"C:\ffmpeg\bin\ffmpeg.exe",
+        r"C:\Work\Tools\ffmpeg\bin\ffmpeg.exe",
+        r"D:\mmo\tools\heo-video-runtime\bin\ffmpeg.exe",
+    ]
+    ffmpeg = shutil.which("ffmpeg") or next((p for p in ff_cands if p and Path(p).is_file()), None)
     studio_mcp = Path(os.path.expandvars(r"%LOCALAPPDATA%\Roblox")).exists()
     baseplate = (ep / "engine" / "place" / "Master_Gneef_Future_Baseplate.rbxlx").is_file()
     eleven_key = bool(os.environ.get("ELEVENLABS_API_KEY", "").strip())

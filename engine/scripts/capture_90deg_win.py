@@ -25,11 +25,22 @@ def find_bin(name: str) -> str:
     found = shutil.which(name)
     if found:
         return found
-    for base in (r"D:\mmo\tools\heo-video-runtime\bin", r"C:\Work\Tools\ffmpeg\bin"):
-        cand = Path(base) / f"{name}.exe"
-        if cand.is_file():
-            return str(cand)
-    raise FileNotFoundError(f"{name} not found on PATH or standard Tools folders.")
+    import os
+    env_dir = os.environ.get("FFMPEG_DIR", "").strip()
+    for base in (
+        env_dir,
+        os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links"),
+        os.path.expandvars(r"%USERPROFILE%\scoop\shims"),
+        r"C:\ProgramData\chocolatey\bin",
+        r"C:\ffmpeg\bin",
+        r"C:\Work\Tools\ffmpeg\bin",
+        r"D:\mmo\tools\heo-video-runtime\bin",
+    ):
+        if base:
+            cand = Path(base) / f"{name}.exe"
+            if cand.is_file():
+                return str(cand)
+    raise FileNotFoundError(f"{name} not found on PATH or standard Windows FFmpeg folders (install via 'winget install Gyan.FFmpeg').")
 
 
 def find_studio_window_title() -> str:
