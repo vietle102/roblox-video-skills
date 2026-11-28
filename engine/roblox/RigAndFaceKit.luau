@@ -1,7 +1,6 @@
 --!strict
 -- RigAndFaceKit.luau
 -- Unified R6/R15 Catalog Cast, Creator Store Sanitizer, Sharp SurfaceGui Face Card & Crowd Kit.
--- Synthesizes laSenu/roblox-in-this-town + Zubairxuba/Kit.lua + HitanshG07/roblox-characters.
 
 local Players = game:GetService("Players")
 
@@ -19,7 +18,6 @@ export type CastSpec = {
 }
 
 -- 1. Sanitize any Creator Store model before parenting to Workspace (WD-07)
--- Strips scripts, viruses, ClickDetectors, ProximityPrompts, Tools, and unlicensed Sounds.
 function Kit.sanitizeCreatorStoreModel(model: Instance): number
 	local removed = 0
 	for _, d in ipairs(model:GetDescendants()) do
@@ -41,10 +39,37 @@ function Kit.sanitizeCreatorStoreModel(model: Instance): number
 	return removed
 end
 
--- 2. Enforce authentic cylindrical Roblox Head (`SpecialMesh` Head) so DynamicHeads never deform faces (WD-03)
+-- 2. Enforce authentic cylindrical Roblox Head (`SpecialMesh` Head) on both R6 & R15 (WD-03)
 function Kit.ensureClassicCylindricalHead(rig: Model): BasePart?
 	local head = rig:FindFirstChild("Head")
 	if not (head and head:IsA("BasePart")) then return nil end
+
+	-- R15 spawns MeshPart Head which ignores SpecialMesh children -> swap to classic Part + SpecialMesh(Head)
+	if head:IsA("MeshPart") then
+		local classic = Instance.new("Part")
+		classic.Name = "Head"
+		classic.Size = Vector3.new(2, 1, 1)
+		classic.Color = head.Color
+		classic.CFrame = head.CFrame
+		classic.TopSurface = Enum.SurfaceType.Smooth
+		classic.BottomSurface = Enum.SurfaceType.Smooth
+		classic.CanCollide = false
+		classic.Parent = rig
+		for _, ch in ipairs(head:GetChildren()) do
+			if ch:IsA("Motor6D") or ch:IsA("Attachment") then
+				ch.Parent = classic
+			end
+		end
+		for _, m in ipairs(rig:GetDescendants()) do
+			if m:IsA("Motor6D") then
+				if m.Part0 == head then m.Part0 = classic end
+				if m.Part1 == head then m.Part1 = classic end
+			end
+		end
+		head:Destroy()
+		head = classic
+	end
+
 	local existing = head:FindFirstChildOfClass("SpecialMesh")
 	if not existing then
 		local sm = Instance.new("SpecialMesh")
@@ -61,7 +86,6 @@ function Kit.ensureClassicCylindricalHead(rig: Model): BasePart?
 end
 
 -- 3. Attach razor-sharp 400 PixelsPerStud SurfaceGui Face Card using classic `Weld` (WD-05, WD-06)
--- NEVER use WeldConstraint (draws glowing green debug square in Studio Edit captures!).
 function Kit.attachSharpFaceCard(rig: Model, initialEyeAsset: string, initialMouthAsset: string?): Part?
 	local head = Kit.ensureClassicCylindricalHead(rig)
 	if not head then return nil end
@@ -80,7 +104,6 @@ function Kit.attachSharpFaceCard(rig: Model, initialEyeAsset: string, initialMou
 	card.Massless = true
 	card.Parent = rig
 
-	-- Classic Weld 0.62 studs in front of Head center (-Z is forward in Roblox CFrame)
 	local weld = Instance.new("Weld")
 	weld.Name = "FaceCardWeld"
 	weld.Part0 = head
@@ -115,7 +138,7 @@ function Kit.attachSharpFaceCard(rig: Model, initialEyeAsset: string, initialMou
 	return card
 end
 
--- 4. Build authentic R6/R15 character via HumanoidDescription (ZERO Enum.Material.Fabric 3D box clothes! WD-04)
+-- 4. Build authentic R6/R15 character via HumanoidDescription with pcall fallback (WD-04)
 function Kit.spawnCatalogActor(spec: CastSpec): Model
 	local desc = Instance.new("HumanoidDescription")
 	local skin = spec.skinColor or Color3.fromRGB(234, 184, 146)
@@ -140,7 +163,22 @@ function Kit.spawnCatalogActor(spec: CastSpec): Model
 	end
 
 	local rType = if spec.rigType == "R15" then Enum.HumanoidRigType.R15 else Enum.HumanoidRigType.R6
-	local rig = Players:CreateHumanoidModelFromDescription(desc, rType)
+	local ok, rigOrErr = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(desc, rType)
+	end)
+	local rig: Model
+	if ok and rigOrErr then
+		rig = rigOrErr
+	else
+		local fallbackDesc = Instance.new("HumanoidDescription")
+		fallbackDesc.HeadColor = skin
+		fallbackDesc.TorsoColor = skin
+		fallbackDesc.LeftArmColor = skin
+		fallbackDesc.RightArmColor = skin
+		fallbackDesc.LeftLegColor = skin
+		fallbackDesc.RightLegColor = skin
+		rig = Players:CreateHumanoidModelFromDescription(fallbackDesc, Enum.HumanoidRigType.R6)
+	end
 	rig.Name = spec.name
 
 	local animScript = rig:FindFirstChild("Animate")
@@ -164,7 +202,7 @@ function Kit.spawnCatalogActor(spec: CastSpec): Model
 	return rig
 end
 
--- 5. Raycast Foot-Grounding (prevents floating above sidewalks/roads or landing on roof overhangs)
+-- 5. Raycast Foot-Grounding (+6 studs origin avoids roof/awning landings)
 function Kit.placeGrounded(rig: Model, targetPos: Vector3, lookAtPos: Vector3)
 	local hrp = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local hum = rig:FindFirstChildOfClass("Humanoid")
@@ -179,7 +217,6 @@ function Kit.placeGrounded(rig: Model, targetPos: Vector3, lookAtPos: Vector3)
 	rp.FilterDescendantsInstances = exclude
 	rp.FilterType = Enum.RaycastFilterType.Exclude
 
-	-- Cast from +6 studs (not +25) so indoor ceilings / awnings are never mistaken for floors
 	local hit = workspace:Raycast(targetPos + Vector3.new(0, 6, 0), Vector3.new(0, -50, 0), rp)
 	local groundY = if hit then hit.Position.Y else targetPos.Y
 	local rootY = groundY + hum.HipHeight + hrp.Size.Y * 0.5

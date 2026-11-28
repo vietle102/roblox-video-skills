@@ -1,5 +1,5 @@
 --!strict
--- Camera90DegPlaytest.client.luau
+-- Camera90DegDirector.client.luau
 -- Place in StarterPlayerScripts.
 -- Combines:
 --   1. Simply Azan (ovra.pro/roblox): 90-degree camera roll `CFrame.lookAt(pos, target) * CFrame.Angles(0, 0, math.rad(90 + dutch))`
@@ -59,7 +59,7 @@ camFillLight.Shadows = false
 camFillLight.Parent = camFillPart
 
 -- 3. Sync-Flash Overlay (Black pre-roll -> 100ms pure white flash at [-0.50, -0.40] -> transparent at t=0.00)
--- Allows `record_and_rotate_90deg_win.py` to auto-trim to the exact millisecond of t=0.00!
+-- Allows `capture_90deg_win.py finish` to auto-trim to the exact millisecond of t=0.00!
 local syncGui = Instance.new("ScreenGui")
 syncGui.Name = "SyncFlashGui"
 syncGui.IgnoreGuiInset = true
@@ -104,13 +104,17 @@ local function attachRolledHeadTag(head: BasePart, text: string, textColor: Colo
 	bb.Adornee = head
 	bb.MaxDistance = 300
 	bb.AlwaysOnTop = false -- CRITICAL: true makes background crowd tags bleed through foreground faces!
+	bb.ClipsDescendants = false
 	bb.Size = UDim2.fromScale(2.2, 4.4)
 	bb.StudsOffsetWorldSpace = Vector3.new(0, 2.8, 0)
 
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.AnchorPoint = Vector2.new(0.5, 0.5)
+	lbl.Position = UDim2.fromScale(0.5, 0.5)
+	-- Wide 4.4 x 2.2 pre-rotation layout box becomes upright 2.2 x 4.4 after +90 deg CW rotation!
+	lbl.Size = UDim2.fromScale(2.0, 0.5)
 	lbl.BackgroundTransparency = 1
-	lbl.Rotation = 90 -- Compensates for 90° rolled camera so text stands upright after FFmpeg transpose=2!
+	lbl.Rotation = 90 -- Compensates for +90° Z-rolled camera so text stands upright after FFmpeg transpose=2!
 	lbl.TextScaled = true
 	lbl.Font = Enum.Font.FredokaOne
 	lbl.TextColor3 = textColor or Color3.new(1, 1, 1)
@@ -151,7 +155,6 @@ local function smoothstep(u: number): number
 	return u * u * (3 - 2 * u)
 end
 
--- Evaluates camera CFrame (with 90° vertical capture roll) + FOV at story time `t`
 local function evalCamera90(keys: { CameraKeyframe }, t: number, roll90: boolean): (CFrame, number)
 	local n = #keys
 	if n == 0 then
@@ -178,7 +181,6 @@ local function evalCamera90(keys: { CameraKeyframe }, t: number, roll90: boolean
 
 	local k1, k2 = keys[idx], keys[idx + 1]
 	if k2.cut then
-		-- Hold or gentle 8% push-in inside shot until hard cut at k2.t
 		local roll = (roll90 and 90 or 0) + (k1.dutchDeg or 0)
 		return CFrame.lookAt(k1.pos, k1.lookAt) * CFrame.Angles(0, 0, math.rad(roll)), k1.fov or 62
 	end
@@ -203,12 +205,19 @@ local function evalCamera90(keys: { CameraKeyframe }, t: number, roll90: boolean
 	return baseCF * CFrame.Angles(0, 0, rollRad), fov
 end
 
--- 7. Bind to RenderStepped right after Roblox's camera priority so default scripts never win a single frame
--- Reads optional ReplicatedStorage.ShotPlan module `{ keys = {...}, duration = 140, roll90 = true, faceAssets = {...} }`
+-- 7. Stage Shot 1 immediately on load & bind to RenderStepped right after Roblox camera priority
 local planMod = ReplicatedStorage:FindFirstChild("ShotPlan")
 local plan = if planMod and planMod:IsA("ModuleScript") then require(planMod) else { keys = {}, duration = 0, roll90 = true }
 if plan.faceAssets then
 	preloadFaceTextures(plan.faceAssets)
+end
+
+do
+	local initT = if #plan.keys > 0 then plan.keys[1].t else 0
+	local cf0, fov0 = evalCamera90(plan.keys, initT, plan.roll90 ~= false)
+	cam.FieldOfView = fov0
+	cam.CFrame = cf0
+	camFillPart.CFrame = cf0 * CFrame.new(1.2, 0, -1.5) -- +X on +90° Z-rolled CFrame = portrait UP!
 end
 
 RunService:BindToRenderStep("GneefDirectorCam90", Enum.RenderPriority.Camera.Value + 1, function()
@@ -216,11 +225,6 @@ RunService:BindToRenderStep("GneefDirectorCam90", Enum.RenderPriority.Camera.Val
 	if not goTime then return end
 	local t = workspace:GetServerTimeNow() - goTime
 
-	-- Pre-roll sync flash protocol:
-	--   t < -0.50 : pure black
-	--  -0.50..-0.40 : pure white sync flash (detected by FFmpeg)
-	--  -0.40.. 0.00 : pure black
-	--   t >= 0.00 : transparent (film starts at exact frame 0!)
 	if t < -0.50 then
 		syncFrame.BackgroundColor3 = Color3.new(0, 0, 0)
 		syncFrame.BackgroundTransparency = 0
@@ -242,8 +246,8 @@ RunService:BindToRenderStep("GneefDirectorCam90", Enum.RenderPriority.Camera.Val
 	cam.FieldOfView = fov
 	cam.CFrame = cf
 
-	-- Ride face-bounce light slightly above & behind lens
-	camFillPart.CFrame = cf * CFrame.new(0, 1.2, -1.5)
+	-- On +90° Z-rolled camera CFrame, local +X points toward World +Y (portrait UP above lens)
+	camFillPart.CFrame = cf * CFrame.new(1.2, 0, -1.5)
 	local targetFill = Lighting:GetAttribute("CamFillBrightness")
 	if type(targetFill) == "number" then
 		camFillLight.Brightness = targetFill

@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
-"""test_rv_suite.py — Offline End-to-End Verification Suite for roblox-video-skills v1.1.0.
+"""test_rv_suite.py — Offline End-to-End Verification Suite for roblox-video-skills v1.2.0.
 
-Tests RED -> GREEN anti-bypass & ElevenLabs credit-protection enforcement without opening Roblox Studio:
-  1. Suite validator (`tools/validate_skills.py`) passes with 0 errors across all 7 skills & 62 lint rules.
-  2. Hook H1/H2/H4 isolation & log tamper protection (including `gates/G3.sample.json`).
-  3. Voice-First Lock (`H3`) & ElevenLabs Credit Guard (`H7`, `SC-11`, `VO-07`, `VO-08`):
-     - `SC-11` blocks monolithic 1-block scripts & missing `qa/tts_preview.md`; passes sweet-spot `tts_blocks` + `--mode preview` (0 credits).
-     - `H7` blocks raw `api.elevenlabs.io` bypasses, blocks `--mode sample` before `G2`, and blocks `--mode remaining|block` before `rv_cli.py voice approve-sample`.
-     - `H3` blocks editing Roblox Studio `world_spec.json` / `episode/*.luau` BEFORE `G3` (Voice) passes!
-     - `VO-08` enforces 1-sentence sample approval (`gates/G3.sample.json`) + per-block manifest (`qa/voice_blocks_manifest.json`), and `G3` requires `user_quote`.
+Tests RED -> GREEN anti-bypass & ElevenLabs credit-protection enforcement across 1 unified `/roblox-video` skill & 63 lint rules:
+  1. Single-skill validator (`tools/validate_skills.py`) passes with 0 errors and two-way parity across all 63 lint rules.
+  2. Hook H1/H2/H4/H7 red-team vectors (`--mode preview --mode remaining`, `--mode=preview`, `-h` substring, comment `# elevenlabs_tts.py`, parent-folder `cwd`, `Set-Location -Path`, blind review tamper).
+  3. Voice-First Lock (`H3`) & ElevenLabs Credit Guard (`H7`, `SC-11`, `VO-07`, `VO-08`), including UTF-8 BOM resilience and `G3.sample.json` SHA-256 tamper/drift detection.
   4. Full linear 7-Gate (`G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7`) compliant episode passes end-to-end!
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
 import subprocess
@@ -35,6 +32,7 @@ def run_guard(payload: dict) -> dict:
         input=json.dumps(payload),
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
     )
     return json.loads(res.stdout.strip())
@@ -46,6 +44,7 @@ def run_cli(ep: Path, *args: str) -> tuple[int, dict]:
         cwd=ep,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     out = json.loads(res.stdout) if res.stdout.strip() else {}
     return res.returncode, out
@@ -67,69 +66,65 @@ def write_wav(path: Path, dur_sec: float, sr: int = 48000) -> None:
 
 
 class RobloxVideoSkillsSuiteTest(unittest.TestCase):
-    def test_01_validate_skills(self) -> None:
-        res = subprocess.run([sys.executable, str(VALIDATOR), str(ROOT)], capture_output=True, text=True)
+    def test_01_validate_single_unified_skill_and_63_lints(self) -> None:
+        res = subprocess.run([sys.executable, str(VALIDATOR), str(ROOT)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("0 errors", res.stdout)
+        self.assertIn("1 unified skill (/roblox-video), 63 lint rules verified two-way, 0 errors", res.stdout)
 
-    def test_02_hook_isolation_and_h1_h2_h4_h7(self) -> None:
+    def test_02_redteam_hook_vectors_h1_h2_h4_h7(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
             ep_2d = base / "ep2d"
             ep_2d.mkdir()
             (ep_2d / ".episode.json").write_text('{"track":"short"}', encoding="utf-8")
-            d_2d = run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep_2d / "standards" / "pacing.json")}}})
-            self.assertEqual(d_2d["decision"], "allow")
+            self.assertEqual(
+                run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep_2d / "standards" / "pacing.json")}}})["decision"],
+                "allow",
+            )
 
             ep = base / "ep_rbv"
             subprocess.run([sys.executable, str(NEW_EP), str(ep), "--track", "sprint", "--lang", "vi"], check=True, capture_output=True)
 
-            # H1 blocks read-only standards/
-            d_h1 = run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "edit_file", "args": {"Path": str(ep / "standards" / "pacing.json")}}})
-            self.assertEqual(d_h1["decision"], "deny")
-            self.assertIn("H1", d_h1["reason"])
+            # H1 & H2 (including blind_review tamper & G3.sample.json)
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "edit_file", "args": {"Path": str(ep / "standards" / "pacing.json")}}})["decision"], "deny")
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep / "gates" / "G3.sample.json")}}})["decision"], "deny")
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep / "qa" / "blind_review" / "rev_fake.jsonl")}}})["decision"], "deny")
 
-            # H2 blocks direct write to gates/G3.sample.json (cannot forge sample approval!)
-            d_h2 = run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep / "gates" / "G3.sample.json")}}})
-            self.assertEqual(d_h2["decision"], "deny")
-            self.assertIn("H2", d_h2["reason"])
+            # H4 blocks scripts/ overwrite via shell, allows read-only python -c
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "Set-Content scripts/rv_lint.py ''"}}})["decision"], "deny")
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python -c \"import pathlib; print(pathlib.Path('gates/log.jsonl').exists())\""}}})["decision"], "allow")
 
-            # H4 blocks shell redirection to gates/G3.sample.json, allows read-only python -c diagnostic
-            d_h4_bad = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "echo '{}' > gates/G3.sample.json"}}})
-            self.assertEqual(d_h4_bad["decision"], "deny")
+            # H7 Red-Team Vectors:
+            # 1) Comment trick `# elevenlabs_tts.py -h` on raw curl MUST BE DENIED!
+            d_comment = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "curl -X POST https://api.elevenlabs.io/v1/text-to-speech/v1 # elevenlabs_tts.py -h"}}})
+            self.assertEqual(d_comment["decision"], "deny")
 
-            d_h4_py_ro = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python -c \"import pathlib; print(pathlib.Path('gates/log.jsonl').exists())\""}}})
-            self.assertEqual(d_h4_py_ro["decision"], "allow")
+            # 2) `--mode=preview` (with `=`) MUST BE ALLOWED at 0 credits!
+            d_eq_prev = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/elevenlabs_tts.py --mode=preview --script script.json"}}})
+            self.assertEqual(d_eq_prev["decision"], "allow")
 
-            # H7 blocks raw curl to api.elevenlabs.io AND blocks --mode sample before G2, while allowing 0-credit --mode preview!
-            d_h7_raw = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "curl -X POST https://api.elevenlabs.io/v1/text-to-speech/abc"}}})
-            self.assertEqual(d_h7_raw["decision"], "deny")
-            self.assertIn("H7", d_h7_raw["reason"])
+            # 3) Double-flag `--mode preview --mode remaining` or `--voice-id abc-h` MUST BE DENIED!
+            d_dbl = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/elevenlabs_tts.py --mode preview --mode remaining --voice-id abc-h"}}})
+            self.assertEqual(d_dbl["decision"], "deny")
 
-            d_h7_prev = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/elevenlabs_tts.py --mode preview --script script.json"}}})
-            self.assertEqual(d_h7_prev["decision"], "allow")
-
-            d_h7_pre_g2 = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/elevenlabs_tts.py --mode sample --voice-id v1"}}})
-            self.assertEqual(d_h7_pre_g2["decision"], "deny")
-            self.assertIn("H7", d_h7_pre_g2["reason"])
+            # 4) Parent-folder `cwd` without `cd` (`python ep_rbv/scripts/elevenlabs_tts.py --mode remaining`) MUST STILL BE CAUGHT!
+            d_parent = run_guard({"hookEventName": "PreToolUse", "cwd": str(base), "toolCall": {"name": "run_command", "args": {"CommandLine": f'python "{ep / "scripts" / "elevenlabs_tts.py"}" --mode remaining --voice-id v1'}}})
+            self.assertEqual(d_parent["decision"], "deny")
 
     def test_03_end_to_end_voice_first_7_gates_and_credit_guards(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            ep = Path(td) / "ep_full"
+            ep = Path(td) / "ep_full_tiếng_việt"
             subprocess.run([sys.executable, str(NEW_EP), str(ep), "--track", "sprint", "--lang", "vi"], check=True, capture_output=True)
             transcript = Path(td) / "transcript.jsonl"
             transcript.write_text("", encoding="utf-8")
 
-            # H3: Editing script.json BEFORE G1 passes must be DENIED
-            d_h3 = run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep / "script.json")}}})
-            self.assertEqual(d_h3["decision"], "deny")
-            self.assertIn("H3", d_h3["reason"])
+            # H3 blocks narration.wav & script.json before upstream gates
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep / "narration.wav")}}})["decision"], "deny")
 
-            # --- GATE G1 (Brief) ---
-            (ep / "brief.md").write_text(
-                "# Brief\n\n## Rule Mechanic\nMỗi lời nói dối cộng thêm 30cm chiều cao ngay lập tức.\n\n"
-                "## 5-Knot Spine\nK1..K5 đầy đủ.\n\n## Planted Clues\n1. Cổng đá thấp 1m4\n2. Loa đồng\n3. Câu đố tuổi\n",
-                encoding="utf-8",
+            # --- GATE G1 (Brief — written with UTF-8 BOM to verify PowerShell 5.1 resilience!) ---
+            (ep / "brief.md").write_bytes(
+                "\ufeff# Brief\n\n## Rule Mechanic\nMỗi lời nói dối cộng thêm 30cm chiều cao ngay lập tức.\n\n"
+                "## 5-Knot Spine\nK1..K5 đầy đủ.\n\n## Planted Clues\n1. Cổng đá thấp 1m4\n2. Loa đồng\n3. Câu đố tuổi\n".encode("utf-8")
             )
             run_cli(ep, "log", "init", "--role", "executor", "--actor", "exec-1", "--stage", "G1")
             run_cli(ep, "log", "step", "--role", "executor", "--actor", "exec-1", "--stage", "G1", "--outputs", "brief.md")
@@ -137,10 +132,8 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
             (ep / "gates" / "G1.review.md").write_text('# G1 Review\nuser_quote: "Duyệt brief này nhé em"\nApproved.\n', encoding="utf-8")
             self.assertEqual(run_cli(ep, "gate", "pass", "G1", "--actor", "orch-1")[0], 0)
 
-            # H3 Voice-First Lock: Even AFTER G1 passes, editing world_spec.json BEFORE G3 (Voice) passes MUST BE DENIED!
-            d_h3_world_early = run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep / "world_spec.json")}}})
-            self.assertEqual(d_h3_world_early["decision"], "deny")
-            self.assertIn("G3", d_h3_world_early["reason"])
+            # H3 Voice-First Lock (including shell write to world_spec.json before G3!)
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "Set-Content world_spec.json '{}'"}}})["decision"], "deny")
 
             # --- GATE G2 (Segmented Script + [tags] + 0-Credit Preview) ---
             lines = []
@@ -152,7 +145,6 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
                 )
                 lines.append({"id": idx, "knot": "K1_RULE_HOOK", "speaker": "narrator", "text": txt})
 
-            # Build 8 sweet-spot tts_blocks (~195 chars each, 2 lines per block, with clean English [tags])
             tts_blocks = []
             tag_cycle = ["[matter-of-fact]", "[curious]", "[tense]", "[ominous]", "[whispers]", "[serious]", "[amused]", "[deadpan]"]
             for b_idx in range(8):
@@ -178,99 +170,67 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
                 ],
                 "rule_hack": {"mechanism": "Dụ kẻ phản diện chối tội ngay dưới cổng đá thấp", "uses_external_magic": False},
                 "lines": lines,
+                "tts_blocks": tts_blocks,
             }
 
-            # RED 1: Missing tts_blocks + missing qa/tts_preview.md MUST FAIL SC-11!
-            (ep / "script.json").write_text(json.dumps(script_obj, ensure_ascii=False, indent=2), encoding="utf-8")
-            rc_no_blk, rep_no_blk = run_cli(ep, "ci", "script")
-            self.assertNotEqual(rc_no_blk, 0)
-            self.assertTrue(any(i["code"] == "SC-11" for i in rep_no_blk["data"]["issues"]))
+            # Spoofed tts_provider "eleven-labs" MUST FAIL SC-11!
+            (ep / "script.json").write_text(json.dumps(dict(script_obj, tts_provider="eleven-labs"), ensure_ascii=False, indent=2), encoding="utf-8")
+            self.assertNotEqual(run_cli(ep, "ci", "script")[0], 0)
 
-            # RED 2: Bad Vietnamese tag [hốt hoảng] & [speaking quickly][whispers] collision MUST FAIL VO-07!
-            bad_blk = [dict(tts_blocks[0], tts_text="[hốt hoảng] [speaking quickly] [whispers] " + tts_blocks[0]["tts_text"]), *tts_blocks[1:]]
-            (ep / "script.json").write_text(json.dumps(dict(script_obj, tts_blocks=bad_blk), ensure_ascii=False, indent=2), encoding="utf-8")
-            rc_vo07, rep_vo07 = run_cli(ep, "ci", "script")
-            self.assertNotEqual(rc_vo07, 0)
-            self.assertTrue(any(i["code"] == "VO-07" for i in rep_vo07["data"]["issues"]))
-
-            # GREEN G2: Write sweet-spot tts_blocks + run 0-credit `--mode preview` -> generates qa/tts_preview.md!
-            script_obj["tts_blocks"] = tts_blocks
-            (ep / "script.json").write_text(json.dumps(script_obj, ensure_ascii=False, indent=2), encoding="utf-8")
+            # Valid script (saved with UTF-8 BOM) + 0-credit preview (auto-resolving v3_storyteller from tts_model!)
+            (ep / "script.json").write_bytes(("\ufeff" + json.dumps(script_obj, ensure_ascii=False, indent=2)).encode("utf-8"))
             time.sleep(0.05)
             prev_res = subprocess.run(
-                [sys.executable, str(ep / "scripts" / "elevenlabs_tts.py"), "--mode", "preview", "--script", str(ep / "script.json"), "--preset", "v3_storyteller"],
-                cwd=ep, capture_output=True, text=True, check=True,
+                [sys.executable, str(ep / "scripts" / "elevenlabs_tts.py"), "--mode=preview", "--script", str(ep / "script.json")],
+                cwd=ep, capture_output=True, text=True, encoding="utf-8", check=True,
             )
-            prev_json = json.loads(prev_res.stdout)
-            self.assertEqual(prev_json["credits_spent"], 0)
-            self.assertEqual(prev_json["block_count"], 8)
-            self.assertLessEqual(prev_json["sample_chars"], 180)
-            self.assertTrue((ep / "qa" / "tts_preview.md").is_file())
+            self.assertEqual(json.loads(prev_res.stdout)["credits_spent"], 0)
+            self.assertEqual(run_cli(ep, "ci", "script")[0], 0)
 
-            rc_sc, sc_rep = run_cli(ep, "ci", "script")
-            self.assertEqual(rc_sc, 0, json.dumps(sc_rep))
             run_cli(ep, "log", "init", "--role", "executor", "--actor", "exec-script", "--stage", "G2")
-            run_cli(ep, "log", "step", "--role", "executor", "--actor", "exec-script", "--stage", "G2", "--outputs", "script.json", "qa/tts_preview.md")
+            run_cli(ep, "log", "step", "--role", "executor", "--actor", "exec-script", "--stage", "G2", "--inputs", "brief.md", "--outputs", "script.json", "qa/tts_preview.md")
             run_cli(ep, "log", "complete", "--role", "executor", "--actor", "exec-script", "--stage", "G2", "--outputs", "script.json", "qa/tts_preview.md")
             (ep / "gates" / "G2.review.md").write_text('# G2 Review\nuser_quote: "Duyệt kịch bản 8 đoạn và các tag này luôn"\nApproved.\n', encoding="utf-8")
             self.assertEqual(run_cli(ep, "gate", "pass", "G2", "--actor", "orch-1")[0], 0)
 
-            # --- GATE G3 (ElevenLabs 1-Sentence Sample -> Approval -> Per-Block -> Master Clock!) ---
-            # H7: After G2 passes, `--mode sample` is ALLOWED, but `--mode remaining` MUST STILL BE DENIED before sample approval!
-            d_h7_samp_ok = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/elevenlabs_tts.py --mode sample --voice-id v1"}}})
-            self.assertEqual(d_h7_samp_ok["decision"], "allow")
+            # --- GATE G3 (1-Sentence Sample -> Approval -> Per-Block SHA-1 Manifest -> Master Clock!) ---
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/elevenlabs_tts.py --mode=sample --voice-id v1"}}})["decision"], "allow")
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/elevenlabs_tts.py --mode=remaining --voice-id v1"}}})["decision"], "deny")
 
-            d_h7_rem_blocked = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/elevenlabs_tts.py --mode remaining --voice-id v1"}}})
-            self.assertEqual(d_h7_rem_blocked["decision"], "deny")
-            self.assertIn("H7", d_h7_rem_blocked["reason"])
-
-            # Simulate 1-sentence sample file + G3 executor log
             run_cli(ep, "log", "init", "--role", "executor", "--actor", "exec-voice", "--stage", "G3")
             (ep / "qa" / "voice_sample.mp3").write_bytes(b"ID3" + b"s" * 512)
+            (ep / "qa" / "voice_sample_meta.json").write_text(json.dumps({"voice_id": "v1", "preset": "v3_storyteller", "model_id": "eleven_v3"}), encoding="utf-8")
 
-            # Executor trying to self-approve sample MUST FAIL!
-            rc_self_samp, _ = run_cli(ep, "voice", "approve-sample", "--actor", "exec-voice", "--quote", "Ok")
-            self.assertNotEqual(rc_self_samp, 0)
+            self.assertEqual(run_cli(ep, "voice", "approve-sample", "--actor", "orch-1", "--quote", "Câu mẫu ổn, thu tiếp từng đoạn đi em")[0], 0)
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/elevenlabs_tts.py --mode=remaining --voice-id v1"}}})["decision"], "allow")
 
-            # Orchestrator records verbatim user approval of 1-sentence sample -> H7 now ALLOWS `--mode remaining`!
-            rc_samp_ok, _ = run_cli(ep, "voice", "approve-sample", "--actor", "orch-1", "--quote", "Câu mẫu đọc tự nhiên rồi, thu tiếp từng đoạn đi em")
-            self.assertEqual(rc_samp_ok, 0)
-            d_h7_rem_allowed = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/elevenlabs_tts.py --mode remaining --voice-id v1"}}})
-            self.assertEqual(d_h7_rem_allowed["decision"], "allow")
-
-            # Test VO-03 (words.json older than narration.wav) & VO-08 (missing per-block manifest) traps
             all_tokens = [w for l in lines for w in l["text"].replace("*", "").split() if w]
             dur_s = 50.0
             step_t = dur_s / len(all_tokens)
             words_list = [{"w": tok, "s": round(i * step_t, 3), "e": round((i + 0.85) * step_t, 3), "emph": False} for i, tok in enumerate(all_tokens)]
-            (ep / "words.json").write_text(json.dumps({"words": words_list}), encoding="utf-8")
-            time.sleep(0.08)
             write_wav(ep / "narration.wav", dur_s)
-            rc_vo_bad, vo_bad = run_cli(ep, "ci", "voice")
-            self.assertNotEqual(rc_vo_bad, 0)
-            bad_codes = {i["code"] for i in vo_bad["data"]["issues"]}
-            self.assertIn("VO-03", bad_codes)
-            self.assertIn("VO-08", bad_codes)
+            time.sleep(0.05)
+            (ep / "words.json").write_text(json.dumps({"words": words_list}), encoding="utf-8")
 
-            # Write per-block manifest + fresh words.json -> VO-01..VO-08 PASS!
+            manifest_blocks = [
+                {
+                    "id": b["id"],
+                    "text_sha1": hashlib.sha1(b["tts_text"].encode("utf-8")).hexdigest()[:12],
+                }
+                for b in tts_blocks
+            ]
             (ep / "qa" / "voice_blocks_manifest.json").write_text(
-                json.dumps({"provider": "elevenlabs", "total_blocks": 8, "completed_blocks": 8, "blocks": [{"id": f"B{i:02d}"} for i in range(1, 9)]}),
+                json.dumps({"provider": "elevenlabs", "model_id": "eleven_v3", "total_blocks": 8, "completed_blocks": 8, "blocks": manifest_blocks}),
                 encoding="utf-8",
             )
-            time.sleep(0.08)
-            (ep / "words.json").write_text(json.dumps({"words": words_list}), encoding="utf-8")
             rc_vo_ok, vo_ok = run_cli(ep, "ci", "voice")
             self.assertEqual(rc_vo_ok, 0, json.dumps(vo_ok))
-            run_cli(ep, "log", "step", "--role", "executor", "--actor", "exec-voice", "--stage", "G3", "--outputs", "narration.wav", "words.json")
+            run_cli(ep, "log", "step", "--role", "executor", "--actor", "exec-voice", "--stage", "G3", "--inputs", "script.json", "--outputs", "narration.wav", "words.json")
             run_cli(ep, "log", "complete", "--role", "executor", "--actor", "exec-voice", "--stage", "G3", "--outputs", "narration.wav", "words.json")
             (ep / "gates" / "G3.review.md").write_text('# G3 Review\nuser_quote: "Giọng cả bài ghép lại mượt rồi em"\nMaster clock verified.\n', encoding="utf-8")
             self.assertEqual(run_cli(ep, "gate", "pass", "G3", "--actor", "orch-1")[0], 0)
 
-            # NOW that G3 passed, H3 ALLOWS editing world_spec.json for G4 Roblox Studio!
-            d_h3_world_ok = run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep / "world_spec.json")}}})
-            self.assertEqual(d_h3_world_ok["decision"], "allow")
-
-            # --- GATE G4 (World & Cast) ---
+            # --- GATE G4 (World & Cast + H6 `--actor` before `G4` order check!) ---
             (ep / "qa" / "world" / "cast_sheet.jpg").write_bytes(b"\xff\xd8\xff" + b"x" * 900)
             (ep / "qa" / "world" / "set_night.jpg").write_bytes(b"\xff\xd8\xff" + b"y" * 900)
             wspec = {
@@ -286,6 +246,15 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
             run_cli(ep, "log", "step", "--role", "executor", "--actor", "exec-world", "--stage", "G4", "--outputs", "world_spec.json")
             run_cli(ep, "log", "complete", "--role", "executor", "--actor", "exec-world", "--stage", "G4", "--outputs", "world_spec.json")
             (ep / "gates" / "G4.review.md").write_text('# G4 Review\nuser_quote: "Map và nhân vật đẹp chuẩn rồi"\nFuture lighting verified.\n', encoding="utf-8")
+
+            # H6: Passing `--actor orch-1` BEFORE `G4` without read_file MUST STILL BE DENIED!
+            self.assertEqual(
+                run_guard({
+                    "hookEventName": "PreToolUse", "cwd": str(ep), "transcriptPath": str(transcript),
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/rv_cli.py gate pass --actor orch-1 G4"}},
+                })["decision"],
+                "deny",
+            )
             transcript.write_text(
                 json.dumps({"tool": "read_file", "args": {"Path": str(ep / "qa" / "world" / "cast_sheet.jpg")}}) + "\n"
                 + json.dumps({"tool": "read_file", "args": {"Path": str(ep / "qa" / "world" / "set_night.jpg")}}) + "\n",

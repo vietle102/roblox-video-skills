@@ -1,4 +1,4 @@
-# Roblox Video Skills (`roblox-video-skills` · v1.1.0) — Mandatory Non-Bypass Rules
+# Roblox Video Skills (`roblox-video-skills` · v1.2.0) — Mandatory Non-Bypass Rules
 
 Applies to every primary agent, subagent, and swarm worker whenever working on a 9:16 Roblox Studio story-video episode (`"In This Town..."` / `"Ở Thị Trấn Này..."`) or any folder containing `.rbv_episode.json` or `.rbv_suite.json`.
 
@@ -10,16 +10,14 @@ Applies to every primary agent, subagent, and swarm worker whenever working on a
    - **Step B — Synthesize ONLY 1 Sample Sentence FIRST (`G3` Audition, `H7`):** Run `python scripts/elevenlabs_tts.py --mode sample --voice-id <ID>`, let the user listen to `qa/voice_sample.mp3`, and record approval via `python scripts/rv_cli.py voice approve-sample --actor <orch_id> --quote "..."` (`gates/G3.sample.json`). `hooks/rv_guard.py` (`H7`) hard-blocks `--mode block|remaining` until that 1-sentence sample is approved!
    - **Step C — Per-Block Cached Synthesis & Master-Clock Assembly (`G3` Final):** Synthesize per block (`--mode block --block B01 ...` or `--mode remaining`, SHA-1 cached per block), run `--mode assemble` (clamp silences + speed up BEFORE Whisper `words.json`, `VO-03`), and record `user_quote` in `gates/G3.review.md`.
 
-## 2. Strict Skill Routing & Single Source of Truth
-1. **Start with `rbv-router`** (`skills/rbv-router/SKILL.md`) and scaffold with `python <suite>/tools/new_episode.py <dest> --track flagship|sprint --lang vi|en`.
-2. **Load each phase's dedicated skill** before executing:
-   - `G1`–`G2` Brief, Segmented `tts_blocks` & Pre-Spend `[tags]` Review: `rbv-script`
-   - `G3` 1-Sentence Sample Audition, Per-Block ElevenLabs & Master-Clock Alignment: `rbv-voice`
-   - `G4` Roblox Studio World, Cast & `@Gneef` Future Lighting (unlocks AFTER `G3`): `rbv-world-cast`
-   - `G5` Player-Camera Direction, `90°` Roll & Playtest Capture: `rbv-direction`
-   - `G6` SFX, BGM Ducking & Dynamic Yellow Captions: `rbv-audio-captions`
-   - `G7` Sync-Flash Upright `1080x1920` Delivery & 12-Frame Audit: `rbv-delivery`
-3. **Single Source of Truth:** Read exact numeric corridors from `standards/` (`voice_standard.json`, `pacing.json`, `lighting_and_camera.json`, `mix_targets.json`, `script_dna_db.json`).
+## 2. Single Unified Skill Entry Point (`/roblox-video`)
+1. **Always load the unified master skill `roblox-video`** (`skills/roblox-video/SKILL.md`), then read only the active gate's playbook under `skills/roblox-video/references/`:
+   - `G1`–`G2`: `references/g1-g2-script-and-blocks.md`
+   - `G3`: `references/g3-elevenlabs-playbook.md`
+   - `G4`: `references/g4-world-cast-and-lighting.md`
+   - `G5`: `references/g5-direction-and-90deg-capture.md`
+   - `G6`–`G7`: `references/g6-g7-audio-captions-delivery.md`
+2. **Scaffold new episodes** with `python <suite>/tools/new_episode.py <dest> --track sprint|flagship --lang vi|en` and read exact numeric corridors from `standards/*.json`.
 
 ## 3. Role Separation, Hash-Chained Logs & Roblox Visual Quality Locks
 1. **Separation of duties (`LG-01..LG-12`):** Read `roles/{orchestrator,executor,reviewer}.md`. Every actor logs via `rv_cli.py log init|step|complete`. Executor NEVER self-approves samples/gates or blind-reviews its own shots (`LG-08`).

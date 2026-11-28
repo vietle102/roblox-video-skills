@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""rv_cli.py — Unified JSON Envelope CLI for roblox-video-skills v1.1.0.
-
-Commands:
-  python scripts/rv_cli.py status [--json]
-  python scripts/rv_cli.py doctor [--stage G#] [--json]
-  python scripts/rv_cli.py log init|step|complete --role executor|reviewer|orchestrator --actor <id> --stage <G#> ...
-  python scripts/rv_cli.py ci brief|script|voice|world|shots|audio|deliver|log [--stage G#] [--role all] [--json]
-  python scripts/rv_cli.py voice approve-sample --actor <orchestrator_id> --quote "<verbatim user approval>" [--json]
-  python scripts/rv_cli.py review submit --reviewer <id> --shot <id> --verdict pass|fail --notes "..." [--all-9-ok]
-  python scripts/rv_cli.py gate check|pass <G#> [--actor <orchestrator_id>] [--json]
-"""
+"""rv_cli.py — Unified JSON Envelope CLI for roblox-video-skills v1.2.0."""
 from __future__ import annotations
 
 import argparse
@@ -19,6 +9,13 @@ import os
 import shutil
 import sys
 from pathlib import Path
+
+for _st in (sys.stdout, sys.stderr):
+    if hasattr(_st, "reconfigure"):
+        try:
+            _st.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rv_lint as L  # noqa: E402
@@ -33,11 +30,14 @@ def _find_ep_root() -> Path:
     for cand in [cur, *cur.parents]:
         if (cand / ".rbv_episode.json").is_file():
             return cand
+    script_ep = Path(__file__).resolve().parents[1]
+    if (script_ep / ".rbv_episode.json").is_file():
+        return script_ep
     return cur
 
 
 def _emit(ok: bool, command: str, data: dict, as_json: bool = True) -> int:
-    env = {"suite": "roblox-video-skills", "version": "1.1.0", "ok": ok, "command": command, "timestamp": _utc_now(), "data": data}
+    env = {"suite": "roblox-video-skills", "version": "1.2.0", "ok": ok, "command": command, "timestamp": _utc_now(), "data": data}
     if as_json:
         sys.stdout.write(json.dumps(env, indent=2, ensure_ascii=False) + "\n")
     else:
@@ -46,12 +46,36 @@ def _emit(ok: bool, command: str, data: dict, as_json: bool = True) -> int:
     return 0 if ok else 1
 
 
+def _find_ffmpeg_bin() -> str | None:
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    env_dir = os.environ.get("FFMPEG_DIR", "").strip()
+    for p in (
+        str(Path(env_dir) / "ffmpeg.exe") if env_dir else "",
+        os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe"),
+        os.path.expandvars(r"%USERPROFILE%\scoop\shims\ffmpeg.exe"),
+        r"C:\ProgramData\chocolatey\bin\ffmpeg.exe",
+        r"C:\ffmpeg\bin\ffmpeg.exe",
+        r"C:\Work\Tools\ffmpeg\bin\ffmpeg.exe",
+        r"D:\mmo\tools\heo-video-runtime\bin\ffmpeg.exe",
+    ):
+        if p and Path(p).is_file():
+            return p
+    winget_pkgs = Path(os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Packages"))
+    if winget_pkgs.is_dir():
+        for hit in winget_pkgs.glob("Gyan.FFmpeg*/**/bin/ffmpeg.exe"):
+            if hit.is_file():
+                return str(hit)
+    return None
+
+
 def cmd_status(ep: Path, as_json: bool) -> int:
     meta = L.load_ep_meta(ep)
     passed = []
     glog = ep / "gates" / "log.jsonl"
     if glog.is_file():
-        for ln in glog.read_text(encoding="utf-8").splitlines():
+        for ln in glog.read_text(encoding="utf-8-sig").splitlines():
             if ln.strip():
                 r = json.loads(ln)
                 if r.get("status") == "pass":
@@ -61,17 +85,7 @@ def cmd_status(ep: Path, as_json: bool) -> int:
 
 
 def cmd_doctor(ep: Path, as_json: bool) -> int:
-    env_dir = os.environ.get("FFMPEG_DIR", "").strip()
-    ff_cands = [
-        str(Path(env_dir) / "ffmpeg.exe") if env_dir else "",
-        os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe"),
-        os.path.expandvars(r"%USERPROFILE%\scoop\shims\ffmpeg.exe"),
-        r"C:\ProgramData\chocolatey\bin\ffmpeg.exe",
-        r"C:\ffmpeg\bin\ffmpeg.exe",
-        r"C:\Work\Tools\ffmpeg\bin\ffmpeg.exe",
-        r"D:\mmo\tools\heo-video-runtime\bin\ffmpeg.exe",
-    ]
-    ffmpeg = shutil.which("ffmpeg") or next((p for p in ff_cands if p and Path(p).is_file()), None)
+    ffmpeg = _find_ffmpeg_bin()
     studio_mcp = Path(os.path.expandvars(r"%LOCALAPPDATA%\Roblox")).exists()
     baseplate = (ep / "engine" / "place" / "Master_Gneef_Future_Baseplate.rbxlx").is_file()
     eleven_key = bool(os.environ.get("ELEVENLABS_API_KEY", "").strip())
@@ -91,7 +105,7 @@ def cmd_log(ep: Path, args: argparse.Namespace) -> int:
     lf = log_dir / f"{args.role}_{args.actor}.jsonl"
     prev_hash = "0" * 64
     if lf.is_file():
-        lines = [ln.strip() for ln in lf.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        lines = [ln.strip() for ln in lf.read_text(encoding="utf-8-sig").splitlines() if ln.strip()]
         if lines:
             prev_hash = json.loads(lines[-1]).get("hash", prev_hash)
 
@@ -127,7 +141,7 @@ def cmd_voice_approve_sample(ep: Path, args: argparse.Namespace) -> int:
     glog = ep / "gates" / "log.jsonl"
     passed = set()
     if glog.is_file():
-        for ln in glog.read_text(encoding="utf-8").splitlines():
+        for ln in glog.read_text(encoding="utf-8-sig").splitlines():
             if ln.strip():
                 r = json.loads(ln)
                 if r.get("status") == "pass":
@@ -139,19 +153,27 @@ def cmd_voice_approve_sample(ep: Path, args: argparse.Namespace) -> int:
     if not sample_mp3.is_file() or sample_mp3.stat().st_size < 128:
         return _emit(False, "voice.approve_sample", {"error": "Missing or empty 'qa/voice_sample.mp3'. Run 'elevenlabs_tts.py --mode sample' (1 sentence only) first."}, args.json)
 
+    actor = str(args.actor or "").strip()
+    if not actor:
+        return _emit(False, "voice.approve_sample", {"error": "Non-empty --actor <orchestrator_id> is required."}, args.json)
+
     quote = str(args.quote or "").strip()
     if len(quote) < 2:
         return _emit(False, "voice.approve_sample", {"error": "Verbatim --quote from the user (>= 2 chars) is required."}, args.json)
 
-    # Separation of duties: G3 executor cannot forge sample approval
     log_res = L.lint_logs(ep, "G3", "executor")
-    if args.actor in set(log_res.get("executors") or []):
-        return _emit(False, "voice.approve_sample", {"error": f"Actor '{args.actor}' is a G3 Executor and cannot self-approve voice sample!"}, args.json)
+    if actor in set(log_res.get("executors") or []):
+        return _emit(False, "voice.approve_sample", {"error": f"Actor '{actor}' is a G3 Executor and cannot self-approve voice sample!"}, args.json)
 
+    smeta_p = ep / "qa" / "voice_sample_meta.json"
+    smeta = L.load_json(smeta_p) if smeta_p.is_file() else {}
     rec = {
         "timestamp": _utc_now(),
-        "orchestrator_id": args.actor,
+        "orchestrator_id": actor,
         "user_quote": quote,
+        "voice_id": smeta.get("voice_id", ""),
+        "preset": smeta.get("preset", ""),
+        "model_id": smeta.get("model_id", ""),
         "sample_sha256": L.sha256_file(sample_mp3),
         "script_sha256": L.sha256_file(ep / "script.json") if (ep / "script.json").is_file() else "",
     }
@@ -230,8 +252,12 @@ def cmd_gate(ep: Path, args: argparse.Namespace) -> int:
         res = L.check_gate(ep, gate, for_pass=False)
         return _emit(bool(res["ok"]), f"gate.check.{gate}", res, args.json)
 
+    actor = str(args.actor or "").strip()
+    if not actor:
+        return _emit(False, f"gate.pass.{gate}", {"error": "Non-empty --actor <orchestrator_id> is required."}, args.json)
+
     os.environ["RBV_CLI_VERIFIED"] = "1"
-    res = L.check_gate(ep, gate, for_pass=True, orchestrator_id=args.actor or "")
+    res = L.check_gate(ep, gate, for_pass=True, orchestrator_id=actor)
     if not res["ok"]:
         return _emit(False, f"gate.pass.{gate}", res, args.json)
 
@@ -240,24 +266,24 @@ def cmd_gate(ep: Path, args: argparse.Namespace) -> int:
     glog = gdir / "log.jsonl"
     prev_hash = "0" * 64
     if glog.is_file():
-        lines = [ln.strip() for ln in glog.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        lines = [ln.strip() for ln in glog.read_text(encoding="utf-8-sig").splitlines() if ln.strip()]
         if lines:
             prev_hash = json.loads(lines[-1]).get("hash", prev_hash)
     entry = {
         "timestamp": _utc_now(),
         "gate": gate,
         "status": "pass",
-        "orchestrator_id": args.actor,
+        "orchestrator_id": actor,
         "prev_hash": prev_hash,
     }
     entry["hash"] = L.sha256_str(json.dumps(entry, sort_keys=True, ensure_ascii=False))
     with glog.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    return _emit(True, f"gate.pass.{gate}", {"gate": gate, "hash": entry["hash"], "orchestrator_id": args.actor}, args.json)
+    return _emit(True, f"gate.pass.{gate}", {"gate": gate, "hash": entry["hash"], "orchestrator_id": actor}, args.json)
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="roblox-video-skills unified CLI")
+    p = argparse.ArgumentParser(description="roblox-video-skills unified CLI", allow_abbrev=False)
     sub = p.add_subparsers(dest="sub", required=True)
 
     ps = sub.add_parser("status")
@@ -287,7 +313,7 @@ def main() -> int:
     pv_sub = pv.add_subparsers(dest="voice_action", required=True)
     pva = pv_sub.add_parser("approve-sample")
     pva.add_argument("--actor", default="orchestrator-main")
-    pva.add_argument("--quote", required=True, help="Verbatim user approval quote for the 1-sentence sample")
+    pva.add_argument("--quote", required=True)
     pva.add_argument("--json", action="store_true", default=True)
 
     pr = sub.add_parser("review")
