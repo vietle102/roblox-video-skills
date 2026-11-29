@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""validate_skills.py — Single-Skill Structural & Two-Way 63-Lint Parity Validator for roblox-video-skills v1.2.0."""
+"""validate_skills.py — Single-Skill Structural & Two-Way 66-Lint Parity Validator for roblox-video-skills v1.3.0."""
 from __future__ import annotations
 
 import json

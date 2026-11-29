@@ -1,7 +1,7 @@
 {
   "name": "roblox-video-skills",
   "displayName": "Roblox Video Skills",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "logo": "assets/logo.svg",
   "description": "Single-command (/roblox-video) Voice-First anti-bypass 7-gate suite for viral 9:16 Roblox Studio story shorts ('In This Town / O Thi Tran Nay') — credit-safe ElevenLabs [tag] preview, 1-sentence sample approval & per-block cached recording (H7, SC-11, VO-08), @Gneef Future lighting, 90-degree 60fps capture, and PreToolUse hooks.",
   "suggestedPrompts": [

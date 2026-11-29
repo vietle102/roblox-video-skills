@@ -11,9 +11,21 @@
   },
   "lighting_corridors": {
     "bloom_threshold_min": 2.0,
-    "saturation_range": [0.05, 0.30],
+    "saturation_range": [-0.90, 0.30],
+    "saturation_range_by_mood": {
+      "normal": [-0.05, 0.25],
+      "horror_night": [-0.25, 0.15],
+      "time_freeze_monochrome": [-0.90, -0.55]
+    },
+    "day_brightness_max": 2.35,
+    "day_exposure_max": -0.02,
+    "day_cam_fill_brightness_max": 0.05,
     "night_cam_fill_brightness_min": 0.40,
     "snow_exposure_max": -0.25,
+    "surface_albedo_max_rgb": 215,
+    "point_light_vfx_max_brightness": 1.8,
+    "neon_fx_max_diameter_studs": 1.2,
+    "interior_forbidden_presets": ["day", "golden_azan"],
     "max_color_correction_instances": 1,
     "max_atmosphere_instances": 1
   },

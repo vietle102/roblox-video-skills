@@ -36,7 +36,7 @@ def scaffold(dest: Path, track: str, lang: str) -> None:
 
     meta = {
         "suite": "roblox-video-skills",
-        "version": "1.2.0",
+        "version": "1.3.0",
         "track": track,
         "lang": lang,
         "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -49,13 +49,34 @@ def scaffold(dest: Path, track: str, lang: str) -> None:
     print(json.dumps({"ok": True, "episode_root": str(dest), "track": track, "lang": lang}, indent=2, ensure_ascii=False))
 
 
+def upgrade_episode(dest: Path) -> None:
+    dest = dest.resolve()
+    meta_p = dest / ".rbv_episode.json"
+    if not meta_p.is_file():
+        raise FileNotFoundError(f"No .rbv_episode.json found at {dest}")
+    ign = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo")
+    shutil.copytree(SUITE_ROOT / "standards", dest / "standards", dirs_exist_ok=True, ignore=ign)
+    shutil.copytree(SUITE_ROOT / "engine" / "scripts", dest / "scripts", dirs_exist_ok=True, ignore=ign)
+    shutil.copytree(SUITE_ROOT / "engine" / "place", dest / "engine" / "place", dirs_exist_ok=True, ignore=ign)
+    shutil.copytree(SUITE_ROOT / "engine" / "roblox", dest / "engine" / "roblox", dirs_exist_ok=True, ignore=ign)
+    meta = json.loads(meta_p.read_text(encoding="utf-8-sig"))
+    meta["version"] = "1.3.0"
+    meta["upgraded_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    meta_p.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"ok": True, "upgraded": str(dest), "version": "1.3.0"}, indent=2, ensure_ascii=False))
+
+
 def main() -> None:
-    p = argparse.ArgumentParser(description="Scaffold a new roblox-video-skills episode", allow_abbrev=False)
+    p = argparse.ArgumentParser(description="Scaffold or upgrade a roblox-video-skills episode", allow_abbrev=False)
     p.add_argument("dest", type=Path)
     p.add_argument("--track", choices=["flagship", "sprint"], default="flagship")
     p.add_argument("--lang", choices=["vi", "en"], default="vi")
+    p.add_argument("--upgrade", action="store_true", help="Refresh standards/, scripts/, and engine/ from plugin root")
     a = p.parse_args()
-    scaffold(a.dest, a.track, a.lang)
+    if a.upgrade:
+        upgrade_episode(a.dest)
+    else:
+        scaffold(a.dest, a.track, a.lang)
 
 
 if __name__ == "__main__":

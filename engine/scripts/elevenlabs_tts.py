@@ -437,6 +437,66 @@ def run_blocks(script_path: Path, voice_id: str, explicit_preset: str | None, on
     return 0
 
 
+def run_register_mcp(script_path: Path, voice_id: str, explicit_preset: str | None) -> int:
+    """Register per-block ElevenLabs MCP takes already cached in .cache/elevenlabs/B*.mp3 (0 extra credits)."""
+    ep_root = script_path.resolve().parent
+    if "G2" not in _passed_gates(ep_root):
+        raise RuntimeError("CREDIT GUARD BLOCKED: Gate G2 must pass before registering ElevenLabs MCP blocks.")
+    sdata = _read_json(script_path)
+    preset_name, preset = resolve_preset_for_script(sdata, explicit_preset)
+    sample_rec = _require_sample_approval(ep_root, script_path, voice_id=voice_id or None, preset_name=preset_name)
+    eff_voice = voice_id or str(sample_rec.get("voice_id") or "")
+    if not eff_voice:
+        raise RuntimeError("--voice-id is required (or must be present in gates/G3.sample.json).")
+
+    blocks = resolve_blocks(sdata, ep_root)
+    if len(blocks) < 2:
+        raise RuntimeError("CREDIT GUARD BLOCKED: Refusing single-shot monolithic manifest; need >= 2 tts_blocks.")
+
+    cache_dir = ep_root / ".cache" / "elevenlabs"
+    out_records: list[dict] = []
+    for idx, b in enumerate(blocks):
+        bid = str(b.get("id") or f"B{idx + 1:02d}").upper()
+        txt = clean_spoken_text(str(b.get("tts_text") or ""), preset["strip_tags"])
+        mp3_rel = f".cache/elevenlabs/{bid}.mp3"
+        mp3_abs = cache_dir / f"{bid}.mp3"
+        if not mp3_abs.is_file() or mp3_abs.stat().st_size < 4096:
+            raise RuntimeError(f"Missing or invalid ElevenLabs MCP audio for block '{bid}' ({mp3_abs}).")
+        out_records.append({
+            "id": bid,
+            "chars": len(txt),
+            "cached": True,
+            "source": "elevenlabs_mcp",
+            "mp3": mp3_rel,
+            "mp3_sha256": _sha256_file(mp3_abs),
+            "text_sha1": hashlib.sha1(txt.encode("utf-8")).hexdigest()[:12],
+        })
+
+    manifest_p = ep_root / "qa" / "voice_blocks_manifest.json"
+    manifest_p.parent.mkdir(parents=True, exist_ok=True)
+    manifest_p.write_text(json.dumps({
+        "provider": "elevenlabs",
+        "source": "elevenlabs_mcp",
+        "preset": preset_name,
+        "model_id": preset["model_id"],
+        "voice_id": eff_voice,
+        "total_blocks": len(blocks),
+        "completed_blocks": len(out_records),
+        "blocks": out_records,
+    }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    print(json.dumps({
+        "ok": True,
+        "mode": "register-mcp",
+        "credits_spent": 0,
+        "voice_id": eff_voice,
+        "preset": preset_name,
+        "registered_blocks": len(out_records),
+        "manifest": "qa/voice_blocks_manifest.json",
+    }, indent=2, ensure_ascii=False))
+    return 0
+
+
 def run_assemble(script_path: Path, post_speed: float, out_wav: Path, out_words: Path) -> int:
     ep_root = script_path.resolve().parent
     _require_sample_approval(ep_root, script_path)
@@ -479,8 +539,20 @@ def run_assemble(script_path: Path, post_speed: float, out_wav: Path, out_words:
 
     from faster_whisper import WhisperModel  # type: ignore
 
-    model = WhisperModel(os.environ.get("WHISPER_MODEL", "base"), device="auto", compute_type="int8")
-    segs, _ = model.transcribe(str(out_wav_abs), word_timestamps=True, vad_filter=False)
+    meta_p = ep_root / ".rbv_episode.json"
+    ep_lang = str(_read_json(meta_p).get("lang") or "vi").strip() if meta_p.is_file() else None
+    w_model = os.environ.get("WHISPER_MODEL", "base")
+    w_device = os.environ.get("WHISPER_DEVICE", "auto")
+    try:
+        model = WhisperModel(w_model, device=w_device, compute_type="int8")
+        segs, _ = model.transcribe(str(out_wav_abs), language=ep_lang or None, word_timestamps=True, vad_filter=False)
+        segs = list(segs)
+    except Exception:
+        if w_device == "cpu":
+            raise
+        model = WhisperModel(w_model, device="cpu", compute_type="int8")
+        segs, _ = model.transcribe(str(out_wav_abs), language=ep_lang or None, word_timestamps=True, vad_filter=False)
+        segs = list(segs)
     words_out = []
     for seg in segs:
         for w in seg.words or []:
@@ -496,7 +568,7 @@ def run_assemble(script_path: Path, post_speed: float, out_wav: Path, out_words:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Credit-Safe ElevenLabs Step-by-Step Synthesizer", allow_abbrev=False)
-    ap.add_argument("--mode", required=True, choices=["preview", "sample", "block", "remaining", "assemble"])
+    ap.add_argument("--mode", required=True, choices=["preview", "sample", "block", "remaining", "register-mcp", "assemble"])
     ap.add_argument("--script", type=Path, default=Path("script.json"))
     ap.add_argument("--voice-id", default="")
     ap.add_argument("--preset", choices=sorted(PRESETS.keys()), default=None)
@@ -522,6 +594,8 @@ def main() -> int:
             if a.mode == "block" and not a.block:
                 raise RuntimeError("--mode block requires at least one --block <ID> (e.g. --block B02)")
             return run_blocks(a.script, a.voice_id, a.preset, a.block if a.mode == "block" else None, force_retake=a.force_retake)
+        if a.mode == "register-mcp":
+            return run_register_mcp(a.script, a.voice_id, a.preset)
         if a.mode == "assemble":
             return run_assemble(a.script, a.speed, a.out_wav, a.out_words)
     except Exception as exc:

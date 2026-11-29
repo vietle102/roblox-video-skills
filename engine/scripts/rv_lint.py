@@ -1,10 +1,10 @@
-"""rv_lint.py — Deterministic Anti-Bypass Domain Linters & 5-Pillar Gate Evaluator for roblox-video-skills v1.2.0.
+"""rv_lint.py — Deterministic Anti-Bypass Domain Linters & 5-Pillar Gate Evaluator for roblox-video-skills v1.3.0.
 
-Implements all 63 sequential lint IDs across 7 linear Voice-First gates (G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7):
+Implements all 66 sequential lint IDs across 7 linear Voice-First gates (G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7):
   Script (`SC-01..SC-11`): 5-Knot Rule-Hack spine, cold-open 0.00s active physical rule, 3 planted clues -> payoff, word budget, zero em-dashes, zero preachy ending, plus SC-11 sweet-spot ElevenLabs `tts_blocks` & `qa/tts_preview.md`.
   Voice (`VO-01..VO-08`): Master-clock audio checks, sample rate, max gap <= 450ms, WPM/SPM corridor, alignment freshness, VO-07 ElevenLabs tag hygiene, plus VO-08 tamper-verified 1-sentence sample approval (`gates/G3.sample.json`) & per-block SHA-1 manifest (`qa/voice_blocks_manifest.json`).
-  World & Cast (`WD-01..WD-10`): Baseplate XML Future=4 & JointUpgrade=1, ban `Enum.Material.Fabric` 3D box clothes, ban `WeldConstraint` on face cards, `SurfaceGui` >= 350 PPS, `AlwaysOnTop == false`, Creator Store script sanitizer, BloomThreshold >= 2.0, night CamFill >= 0.40, cast & set sheets on disk.
-  Shots & Camera (`SH-01..SH-12`): Word-locked timeline coverage, median/max shot cadence, living-town multi-actor ratio, close-up cap, base/closeup/insert FOV, player-cam height, actor spacing, face yaw, 90-degree vertical roll, camera moving ratio.
+  World & Cast (`WD-01..WD-11`): Baseplate XML Future=4 & JointUpgrade=1, ban `Enum.Material.Fabric` 3D box clothes, ban `WeldConstraint` on face cards, `SurfaceGui` >= 350 PPS, `AlwaysOnTop == false`, Creator Store script sanitizer, BloomThreshold >= 2.0, night CamFill >= 0.40, cast & set sheets on disk, plus WD-11 Light/Albedo/Interior-Preset & Z-Fighting hygiene.
+  Shots & Camera (`SH-01..SH-14`): Word-locked timeline coverage, median/max shot cadence, living-town multi-actor ratio, close-up cap, base/closeup/insert FOV, player-cam height, actor spacing (with intimate-contact allowance), face yaw, 90-degree vertical roll, camera moving ratio, SH-13 procedural keyframe/crowd-desync/freeze-snapshot hygiene, and SH-14 jump-cut & camera motion continuity guard.
   Audio & Captions (`AU-01..AU-05`): Loudness (-15..-13 LUFS), true peak (<= -1.0 dBTP), SFX density & 350ms anti-repeat, ASS MarginV (480-640) & 1-3 words/card & zero em-dash.
   Delivery (`DL-01..DL-05`): Upright 1080x1920 resolution, FPS >= 30, encoded audio stream & duration match, 12-frame `qa/final_check.jpg` spot sheet.
   Role Logs & Blind Reviews (`LG-01..LG-12`): SHA-256 hash chain, init->step->complete lifecycle, Domain CI report green, output & input file SHA freshness (`LG-06`, `LG-07`), `executor != reviewer` separation (`LG-08`, `LG-09`), gate dependency (`LG-10`), `user_quote` (`LG-11`), CLI-verified non-executor sign-off (`LG-12`).
@@ -436,23 +436,44 @@ def lint_world(ep_root: Path) -> dict[str, Any]:
     if not cast:
         issues.append(_issue("WD-03", "world_spec.json must define >= 1 hero/cast entry."))
     for c in cast:
-        if not c.get("shirt_id") or not c.get("pants_id"):
-            issues.append(_issue("WD-04", f"Actor '{c.get('name')}' missing Catalog shirt_id/pants_id (3D Part clothes are forbidden)."))
-        if int(c.get("face_surface_gui_pps") or 0) < lc["cast_and_world_guards"]["surface_gui_face_pixels_per_stud_min"]:
-            issues.append(_issue("WD-05", f"Actor '{c.get('name')}' face_surface_gui_pps must be >= {lc['cast_and_world_guards']['surface_gui_face_pixels_per_stud_min']}."))
+        if not c.get("shirt_id") and not c.get("shirt_color"):
+            issues.append(_issue("WD-04", f"Actor '{c.get('name')}' missing Catalog shirt_id or classic flat shirt_color (3D Fabric box clothes are forbidden)."))
+        face_sys = str(c.get("face_system") or "").lower()
+        pps = int(c.get("face_surface_gui_pps") or 0)
+        if face_sys not in ("livefacerig_v3", "livefacerig", "facepack_random") and pps < lc["cast_and_world_guards"]["surface_gui_face_pixels_per_stud_min"]:
+            issues.append(_issue("WD-05", f"Actor '{c.get('name')}' must use canonical LiveFaceRig_v3 / FacePack_RANDOM or face_surface_gui_pps >= {lc['cast_and_world_guards']['surface_gui_face_pixels_per_stud_min']}."))
 
     if len(places) < 2:
         issues.append(_issue("WD-08", "world_spec.json must define >= 2 places with background NPCs."))
+    forb_int = set(lc["lighting_corridors"].get("interior_forbidden_presets") or ["day", "golden_azan"])
+    albedo_max = int(lc["lighting_corridors"].get("surface_albedo_max_rgb", 215))
+    sat_by_mood = lc["lighting_corridors"].get("saturation_range_by_mood") or {}
     for pl in places:
+        pid = str(pl.get("id") or "")
+        pmood = str(pl.get("mood") or "")
         if float(pl.get("bloom_threshold", 0.0)) < lc["lighting_corridors"]["bloom_threshold_min"]:
-            issues.append(_issue("WD-08", f"Place '{pl.get('id')}' bloom_threshold {pl.get('bloom_threshold')} < {lc['lighting_corridors']['bloom_threshold_min']} (causes blown-out skin)."))
-        if pl.get("mood") in ("gneef_night_horror", "night") and float(pl.get("cam_fill_brightness", 0.0)) < lc["lighting_corridors"]["night_cam_fill_brightness_min"]:
-            issues.append(_issue("WD-09", f"Night place '{pl.get('id')}' must set cam_fill_brightness >= {lc['lighting_corridors']['night_cam_fill_brightness_min']} so faces stay readable."))
+            issues.append(_issue("WD-08", f"Place '{pid}' bloom_threshold {pl.get('bloom_threshold')} < {lc['lighting_corridors']['bloom_threshold_min']} (causes blown-out skin)."))
+        if pmood in ("gneef_night_horror", "night") and float(pl.get("cam_fill_brightness", 0.0)) < lc["lighting_corridors"]["night_cam_fill_brightness_min"]:
+            issues.append(_issue("WD-09", f"Night place '{pid}' must set cam_fill_brightness >= {lc['lighting_corridors']['night_cam_fill_brightness_min']} so faces stay readable."))
         if not pl.get("creator_store_scripts_stripped", False):
-            issues.append(_issue("WD-07", f"Place '{pl.get('id')}' must confirm creator_store_scripts_stripped == true."))
+            issues.append(_issue("WD-07", f"Place '{pid}' must confirm creator_store_scripts_stripped == true."))
+        is_interior = pl.get("is_interior")
+        if is_interior is None:
+            low_id = pid.lower()
+            is_interior = any(tok in low_id for tok in ("bedroom", "classroom", "hall", "interior", "kitchen", "living")) and "outdoor" not in low_id and "courtyard" not in low_id
+        if is_interior and pmood in forb_int:
+            issues.append(_issue("WD-11", f"Interior place '{pid}' uses outdoor preset '{pmood}'! Use 'interior_dramatic', 'warm_interior', 'gneef_night_horror', or 'blue_time_freeze'."))
+        if pl.get("max_surface_albedo_rgb") is not None and int(pl["max_surface_albedo_rgb"]) > albedo_max:
+            issues.append(_issue("WD-11", f"Place '{pid}' max_surface_albedo_rgb {pl['max_surface_albedo_rgb']} > {albedo_max} under Realistic lighting (causes white blowout)."))
+        if pl.get("cc_saturation") is not None and sat_by_mood:
+            mcat = "time_freeze_monochrome" if "freeze" in pmood else ("horror_night" if "night" in pmood or "horror" in pmood else "normal")
+            rng = sat_by_mood.get(mcat)
+            if rng and not (float(rng[0]) <= float(pl["cc_saturation"]) <= float(rng[1])):
+                issues.append(_issue("WD-11", f"Place '{pid}' cc_saturation {pl['cc_saturation']} outside {mcat} corridor {rng}."))
 
     ep_luau_dir = ep_root / "episode"
     if ep_luau_dir.is_dir():
+        vfx_max = float(lc["lighting_corridors"].get("point_light_vfx_max_brightness", 1.8))
         for lf in sorted(ep_luau_dir.rglob("*.luau")):
             src = lf.read_text(encoding="utf-8-sig", errors="ignore")
             if re.search(r"Enum\.Material\.Fabric", src) and re.search(r"(?:Sweater|Shirt|Jacket|Scarf|Beanie|Coat|Floor)", src, re.I):
@@ -461,6 +482,13 @@ def lint_world(ep_root: Path) -> dict[str, Any]:
                 issues.append(_issue("WD-06", f"{lf.name}: Forbidden WeldConstraint on FaceCard (draws green debug square)."))
             if re.search(r"AlwaysOnTop\s*=\s*true", src):
                 issues.append(_issue("WD-06", f"{lf.name}: BillboardGui/SurfaceGui AlwaysOnTop = true is forbidden."))
+            # WD-11 static code hygiene: excessive local PointLight blowout or blowout stone/marble albedo constants
+            for var_n, r_s, g_s, b_s in re.findall(r"\b([A-Za-z0-9_]*(?:Walk|Stone|Marble|Floor|Pavement|Road|Path)[A-Za-z0-9_]*)\s*=\s*(?:Color3\.fromRGB|rgb)\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)", src):
+                if min(int(r_s), int(g_s), int(b_s)) >= 200 and max(int(r_s), int(g_s), int(b_s)) > max(albedo_max, 220):
+                    issues.append(_issue("WD-11", f"{lf.name}: Surface color '{var_n}' RGB({r_s},{g_s},{b_s}) exceeds Realistic albedo guard ({albedo_max}) and will blow out white!"))
+            for br_s in re.findall(r"(?:fbL|Fireball|Orb|Haze|Flame|Magic)[^\n]{0,60}Brightness\s*=\s*([0-9]+(?:\.[0-9]+)?)", src):
+                if float(br_s) > vfx_max + 0.8:
+                    issues.append(_issue("WD-11", f"{lf.name}: VFX PointLight Brightness={br_s} blows out floors (keep <= {vfx_max})."))
 
     wqa = ep_root / "qa" / "world"
     cast_sheets = list(wqa.glob("cast_*.jpg")) + list(wqa.glob("cast_*.png")) if wqa.is_dir() else []
@@ -533,6 +561,7 @@ def lint_shots(ep_root: Path) -> dict[str, Any]:
         actors = sh.get("actors") or []
         if len(actors) >= 2:
             multi_actor += 1
+        intimate_min = float(comp.get("intimate_contact_min_spacing_studs", 1.0))
         for a_idx, act in enumerate(actors):
             if abs(float(act.get("face_yaw_deg", 0.0))) > comp["max_face_yaw_deg"]:
                 issues.append(_issue("SH-07", f"Shot #{i + 1} actor '{act.get('name')}' face_yaw_deg > {comp['max_face_yaw_deg']}."))
@@ -540,11 +569,66 @@ def lint_shots(ep_root: Path) -> dict[str, Any]:
                 p1 = act.get("pos") or [0, 0, 0]
                 p2 = b_act.get("pos") or [10, 0, 10]
                 dist = ((float(p1[0]) - float(p2[0])) ** 2 + (float(p1[2]) - float(p2[2])) ** 2) ** 0.5
-                if dist < comp["min_actor_spacing_studs"]:
-                    issues.append(_issue("SH-08", f"Shot #{i + 1} actors '{act.get('name')}' & '{b_act.get('name')}' overlap ({dist:.2f} < {comp['min_actor_spacing_studs']} studs)."))
+                is_intimate = bool(act.get("intimacy_contact") or b_act.get("intimacy_contact") or sh.get("allow_intimate_contact"))
+                req_spacing = intimate_min if is_intimate else comp["min_actor_spacing_studs"]
+                if dist < req_spacing:
+                    issues.append(_issue("SH-08", f"Shot #{i + 1} actors '{act.get('name')}' & '{b_act.get('name')}' overlap ({dist:.2f} < {req_spacing} studs)."))
 
         if sh.get("cam_move", "catmull_glide") != "static":
             moving += 1
+
+        # SH-13: Detect consecutive static dramatic action poses > corridor without sub-shot beats
+        if i > 0 and actors and (shots[i - 1].get("actors") or []):
+            prev_a0 = shots[i - 1]["actors"][0]
+            cur_a0 = actors[0]
+            p_pose = str(cur_a0.get("pose") or "").lower()
+            dramatic_prefixes = ("cast_", "throw_", "yank_", "point_", "dodge_", "whip_", "raise_", "reach_")
+            if (
+                cur_a0.get("name") == prev_a0.get("name")
+                and p_pose.startswith(dramatic_prefixes)
+                and p_pose == str(prev_a0.get("pose") or "").lower()
+                and cur_a0.get("mood") == prev_a0.get("mood")
+                and dur > float(comp.get("action_shot_requires_beats_over_sec", 0.90))
+                and not cur_a0.get("beats")
+                and not cur_a0.get("is_moving_hold")
+            ):
+                issues.append(_issue("SH-13", f"Shot #{i + 1} repeats identical static pose '{p_pose}' + mood on '{cur_a0.get('name')}' from shot #{i} without sub-shot beats[]."))
+
+        # SH-14: Detect jump-cuts (same place, sole same lead, same shot size, camera position delta < 1.5 studs) & zero-displacement orbit/whip_pan
+        cmove = str(sh.get("cam_move") or "catmull_glide").lower()
+        c_p0, c_p1 = sh.get("cam_pos_start"), sh.get("cam_pos_end")
+        l_p0, l_p1 = sh.get("look_at_start"), sh.get("look_at_end")
+        if cmove in ("whip_pan", "orbit") and c_p0 and c_p1 and l_p0 and l_p1:
+            dp = sum((float(c_p1[k]) - float(c_p0[k])) ** 2 for k in range(3)) ** 0.5
+            dl = sum((float(l_p1[k]) - float(l_p0[k])) ** 2 for k in range(3)) ** 0.5
+            if dp < 0.25 and dl < 0.25:
+                issues.append(_issue("SH-14", f"Shot #{i + 1} declares cam_move='{cmove}' but cam_pos/look_at never change!"))
+        if i > 0 and c_p0 and shots[i - 1].get("cam_pos_start"):
+            prev_sh = shots[i - 1]
+            prev_acts = prev_sh.get("actors") or []
+            if (
+                sh.get("place_id") == prev_sh.get("place_id")
+                and len(actors) == 1 and len(prev_acts) == 1
+                and actors[0].get("name") == prev_acts[0].get("name")
+                and str(sh.get("size") or "").lower() == str(prev_sh.get("size") or "").lower()
+                and not sh.get("intentional_match_cut")
+            ):
+                prev_cp = prev_sh["cam_pos_start"]
+                cam_delta = sum((float(c_p0[k]) - float(prev_cp[k])) ** 2 for k in range(3)) ** 0.5
+                min_jc = float(comp.get("jump_cut_min_pos_delta_studs", 1.5))
+                if cam_delta < min_jc:
+                    issues.append(_issue("SH-14", f"Jump-cut between shot #{i} and #{i + 1}: camera moved only {cam_delta:.2f} < {min_jc} studs on same framing & solo actor."))
+
+    ep_luau_dir = ep_root / "episode"
+    if ep_luau_dir.is_dir():
+        for lf in sorted(ep_luau_dir.rglob("*.luau")):
+            src = lf.read_text(encoding="utf-8-sig", errors="ignore")
+            if re.search(r"#(?:rec|actor|npc)\.name\b", src):
+                issues.append(_issue("SH-13", f"{lf.name}: '#rec.name' phase bug detected (equal-length crowd names sync 100%!). Use ActionPoseEngine.seededHash(name)."))
+            if re.search(r'if\s+[a-zA-Z0-9_.]+\s*==\s*["\']idle_chat["\'][^\n]*\bwave\b', src):
+                issues.append(_issue("SH-13", f"{lf.name}: Mapping 'idle_chat' to 'wave' makes crowd wave at camera! Use ActionPoseEngine.solvePose('idle_chat', ...)."))
+            if re.search(r'["\']frozen["\'][\s\S]{0,160}POSES\.frozen\b', src):
+                issues.append(_issue("SH-13", f"{lf.name}: Falling back from 'frozen' to static shared POSES.frozen clones zombie poses! Use ActionPoseEngine Time-Freeze Snapshot."))
 
     med_dur = statistics.median(durs)
     if not (track_cfg["shot_median_sec"][0] <= med_dur <= track_cfg["shot_median_sec"][1]):
@@ -770,6 +854,8 @@ def lint_logs(ep_root: Path, stage: str, role_filter: str = "all") -> dict[str, 
         events = [x.get("event") for x in recs]
         if events[0] != "init" or "step" not in events or events[-1] != "complete":
             issues.append(_issue("LG-04", f"Role '{r}' on {stage} must follow init -> step -> complete (got {events})."))
+        latest_out: dict[str, str] = {}
+        latest_in: dict[str, str] = {}
         for x in recs:
             actor = str(x.get("actor_id") or "")
             if r == "executor":
@@ -777,17 +863,21 @@ def lint_logs(ep_root: Path, stage: str, role_filter: str = "all") -> dict[str, 
             elif r == "reviewer":
                 rev_actors.add(actor)
             for f_rel, recorded_sha in (x.get("output_hashes") or {}).items():
-                fp = ep_root / f_rel
-                if not fp.is_file():
-                    issues.append(_issue("LG-06", f"Logged output file '{f_rel}' is missing on disk."))
-                elif sha256_file(fp) != recorded_sha:
-                    issues.append(_issue("LG-06", f"Logged output file '{f_rel}' changed after '{r}' logged it (stale SHA!)."))
+                latest_out[f_rel] = recorded_sha
             for in_rel, recorded_in_sha in (x.get("input_hashes") or {}).items():
-                fp_in = ep_root / in_rel
-                if not fp_in.is_file():
-                    issues.append(_issue("LG-07", f"Logged input file '{in_rel}' is missing on disk."))
-                elif sha256_file(fp_in) != recorded_in_sha:
-                    issues.append(_issue("LG-07", f"Logged input file '{in_rel}' changed after '{r}' inspected it (stale input SHA!)."))
+                latest_in[in_rel] = recorded_in_sha
+        for f_rel, recorded_sha in latest_out.items():
+            fp = ep_root / f_rel
+            if not fp.is_file():
+                issues.append(_issue("LG-06", f"Logged output file '{f_rel}' is missing on disk."))
+            elif sha256_file(fp) != recorded_sha:
+                issues.append(_issue("LG-06", f"Logged output file '{f_rel}' changed after '{r}' logged it (stale SHA!)."))
+        for in_rel, recorded_in_sha in latest_in.items():
+            fp_in = ep_root / in_rel
+            if not fp_in.is_file():
+                issues.append(_issue("LG-07", f"Logged input file '{in_rel}' is missing on disk."))
+            elif sha256_file(fp_in) != recorded_in_sha:
+                issues.append(_issue("LG-07", f"Logged input file '{in_rel}' changed after '{r}' inspected it (stale input SHA!)."))
 
     dom = STAGE_DOMAIN.get(stage)
     if dom and dom in DOMAIN_REPORT_FILE and role_filter in ("all", "executor"):

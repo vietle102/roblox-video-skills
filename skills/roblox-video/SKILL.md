@@ -3,7 +3,7 @@ name: roblox-video
 description: Use when creating, resuming, or auditing any 9:16 Roblox Studio story-video episode ("In This Town..." or "O Thi Tran Nay...") end-to-end with a single command — orchestrates all 7 linear Voice-First gates (G1..G7), credit-safe ElevenLabs [tags] preview and 1-sentence sample approval (H7, SC-11, VO-08), @Gneef Future lighting, 90-degree 60fps capture, and rv_cli.py anti-bypass QA.
 ---
 
-# `/roblox-video` · All-in-One 7-Gate Roblox Story-Video Production Suite (`v1.2.0`)
+# `/roblox-video` · All-in-One 7-Gate Roblox Story-Video Production Suite (`v1.3.0`)
 
 One single skill drives the entire episode from blank folder to finished `1080x1920` `60 FPS` MP4. When invoked, automatically detect whether to **scaffold a new episode** or **resume at the next unfinished gate** (`G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7`).
 
@@ -46,8 +46,8 @@ Load ONLY the reference file for the gate you are currently executing:
 | **`G1`** | Premise & `brief.md` | `references/g1-g2-script-and-blocks.md` | `rv_cli.py ci brief` (`SC-01`, `SC-02`, `SC-09`) | User `user_quote` in `gates/G1.review.md` (`LG-11`) |
 | **`G2`** | 5-Knot `script.json` + `tts_blocks` & `[tags]` | `references/g1-g2-script-and-blocks.md` | `rv_cli.py ci script` (`SC-01..SC-11`, `VO-07`) | `0`-credit `qa/tts_preview.md` + `user_quote` (`LG-11`) |
 | **`G3`** | 1-Sentence Sample -> Per-Block ElevenLabs | `references/g3-elevenlabs-playbook.md` | `rv_cli.py ci voice` (`VO-01..VO-08`) | `gates/G3.sample.json` (`H7`) + `user_quote` in `G3.review.md` |
-| **`G4`** | Studio World, Catalog Cast & `@Gneef` `Future` | `references/g4-world-cast-and-lighting.md` | `rv_cli.py ci world` (`WD-01..WD-10`) | `read_file` cast + set sheets (`H6`) + `user_quote` |
-| **`G5`** | Player-Camera, `90°` Roll & `60 FPS` Take | `references/g5-direction-and-90deg-capture.md` | `rv_cli.py ci shots` (`SH-01..SH-12`) | Independent Blind 9-Check Reviewer (`LG-08`, `LG-09`, `H6`) |
+| **`G4`** | Studio World, Cast, `LiveFaceRig v3` & Calibrated `@Gneef` `Future` | `references/g4-world-cast-and-lighting.md` | `rv_cli.py ci world` (`WD-01..WD-11`) | `read_file` cast + set sheets (`H6`) + `user_quote` |
+| **`G5`** | `ActionPoseEngine` 4-Phase Animation, `90°` Roll & `60 FPS` Take | `references/g5-direction-and-90deg-capture.md` | `rv_cli.py ci shots` (`SH-01..SH-14`) | `8 FPS` strips + Independent Blind 9-Check Reviewer (`LG-08`, `LG-09`, `H6`) |
 | **`G6`** | Foley/SFX, Ducking & Yellow ASS Captions | `references/g6-g7-audio-captions-delivery.md` | `rv_cli.py ci audio` (`AU-01..AU-05`) | `-14 LUFS`, `<= -1.0 dBTP`, `<= 3` words/card |
 | **`G7`** | Sync-Flash Trim & Upright `1080x1920` MP4 | `references/g6-g7-audio-captions-delivery.md` | `rv_cli.py ci deliver` (`DL-01..DL-05`) | `1080x1920` upright + `read_file` `qa/final_check.jpg` (`H6`) |
 

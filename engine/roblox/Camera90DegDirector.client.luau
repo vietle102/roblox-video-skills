@@ -1,11 +1,11 @@
 --!strict
--- Camera90DegDirector.client.luau
+-- Camera90DegDirector.client.luau (v1.3.0 — 90° Roll, Catmull-Rom/Orbit/WhipPan, Off-Axis Distance-Aware CamFill & Optional Subject DOF)
 -- Place in StarterPlayerScripts.
 -- Combines:
 --   1. Simply Azan (ovra.pro/roblox): 90-degree camera roll `CFrame.lookAt(pos, target) * CFrame.Angles(0, 0, math.rad(90 + dutch))`
 --      so landscape 1920x1080 Studio captures native full-res 1080x1920 vertical 60 FPS video in real time!
 --   2. laSenu/roblox-in-this-town: Catmull-Rom position spline + shortest-arc yaw/pitch interpolation + player-camera defaults.
---   3. Zubairxuba/DirectorCam.client.lua: CoreGui/Topbar/Mouse hide + CamFill face bounce light + white sync-flash at t=[-0.5..-0.4s] + FaceKeep preloader.
+--   3. Off-axis distance-scaled CamFill (never blasts daylight or close-up chests) + white sync-flash at t=[-0.5..-0.4s] + FaceKeep preloader.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,8 +20,11 @@ export type CameraKeyframe = {
 	pos: Vector3,
 	lookAt: Vector3,
 	fov: number?,
-	dutchDeg: number?, -- e.g. 5 or -5 on 1-in-7 tension shots; 0 default
-	cut: boolean?,     -- true = hard cut at t; false = smooth Catmull-Rom glide
+	dutchDeg: number?, -- e.g. 5 or -5 on tension shots; 0 default
+	cut: boolean?,     -- true = hard cut at t; false = smooth interpolated glide
+	moveMode: string?, -- "catmull_glide" | "push_in" | "pull_back" | "orbit" | "whip_pan" | "static"
+	shakeAmp: number?, -- optional handheld / impact impulse amplitude in studs
+	dofBlur: number?,  -- optional distant bokeh strength (0 = crisp full depth; 0.12..0.28 = shallow focus)
 }
 
 -- 1. Hide all Roblox UI + mouse cursor immediately before frame 1
@@ -40,7 +43,7 @@ UserInputService.MouseIconEnabled = false
 local cam = workspace.CurrentCamera
 cam.CameraType = Enum.CameraType.Scriptable
 
--- 2. Soft Camera Bounce Fill Light (keeps faces readable in dark @Gneef night scenes without washing out shadows)
+-- 2. Off-Axis Distance-Aware Bounce Fill Light (positioned 35° off key axis; disabled in bright daylight & scaled down in close-ups)
 local camFillPart = Instance.new("Part")
 camFillPart.Name = "CamFill"
 camFillPart.Anchored = true
@@ -52,11 +55,31 @@ camFillPart.Size = Vector3.new(0.2, 0.2, 0.2)
 camFillPart.Parent = workspace
 
 local camFillLight = Instance.new("PointLight")
-camFillLight.Range = 14
-camFillLight.Brightness = 0.45
+camFillLight.Range = 16
+camFillLight.Brightness = 0.0
 camFillLight.Color = Color3.fromRGB(255, 220, 192)
 camFillLight.Shadows = false
+camFillLight.Enabled = false
 camFillLight.Parent = camFillPart
+
+local function updateOffAxisFill(cf: CFrame, lookAtPos: Vector3, fov: number)
+	local baseFill = Lighting:GetAttribute("CamFillBrightness")
+	local fillNum = if type(baseFill) == "number" then baseFill else 0.0
+	local dist = (cf.Position - lookAtPos).Magnitude
+	-- Close-ups & narrow FOV scale fill down so chests/skins never flash-clip; >12 studs stays fuller for night streets
+	local distScale = math.clamp(dist / 12.0, 0.20, 1.0)
+	local fovScale = math.clamp(fov / 60.0, 0.65, 1.05)
+	local eff = fillNum * distScale * fovScale
+	if eff <= 0.02 then
+		camFillLight.Enabled = false
+		camFillLight.Brightness = 0
+	else
+		camFillLight.Enabled = true
+		camFillLight.Brightness = eff
+		-- +X on +90° Z-rolled camera = portrait UP; -Y = portrait RIGHT -> 35° off-axis upper-right fill instead of flat nose flash
+		camFillPart.CFrame = cf * CFrame.new(2.2, -1.6, -2.4)
+	end
+end
 
 -- 3. Sync-Flash Overlay (Black pre-roll -> 100ms pure white flash at [-0.50, -0.40] -> transparent at t=0.00)
 -- Allows `capture_90deg_win.py finish` to auto-trim to the exact millisecond of t=0.00!
@@ -155,20 +178,43 @@ local function smoothstep(u: number): number
 	return u * u * (3 - 2 * u)
 end
 
-local function evalCamera90(keys: { CameraKeyframe }, t: number, roll90: boolean): (CFrame, number)
+local function easeInOutQuint(u: number): number
+	u = math.clamp(u, 0, 1)
+	if u < 0.5 then
+		return 16 * u * u * u * u * u
+	end
+	local v = -2 * u + 2
+	return 1 - (v * v * v * v * v) * 0.5
+end
+
+local function orbitLerp(p1: Vector3, p2: Vector3, c1: Vector3, c2: Vector3, u: number): Vector3
+	local center = c1:Lerp(c2, u)
+	local o1, o2 = p1 - center, p2 - center
+	local r1, r2 = Vector2.new(o1.X, o1.Z).Magnitude, Vector2.new(o2.X, o2.Z).Magnitude
+	local a1 = math.atan2(o1.Z, o1.X)
+	local a2 = math.atan2(o2.Z, o2.X)
+	local da = (a2 - a1 + math.pi) % (2 * math.pi) - math.pi
+	local a = a1 + da * u
+	local r = r1 + (r2 - r1) * u
+	local y = o1.Y + (o2.Y - o1.Y) * u
+	return center + Vector3.new(math.cos(a) * r, y, math.sin(a) * r)
+end
+
+local function evalCamera90(keys: { CameraKeyframe }, t: number, roll90: boolean): (CFrame, number, Vector3, number)
 	local n = #keys
 	if n == 0 then
-		return CFrame.new(0, 10, 14) * CFrame.Angles(0, 0, roll90 and math.rad(90) or 0), 62
+		local l0 = Vector3.new(0, 4, 0)
+		return CFrame.lookAt(Vector3.new(0, 10, 14), l0) * CFrame.Angles(0, 0, roll90 and math.rad(90) or 0), 62, l0, 0
 	end
 	if n == 1 or t <= keys[1].t then
 		local k = keys[1]
 		local roll = (roll90 and 90 or 0) + (k.dutchDeg or 0)
-		return CFrame.lookAt(k.pos, k.lookAt) * CFrame.Angles(0, 0, math.rad(roll)), k.fov or 62
+		return CFrame.lookAt(k.pos, k.lookAt) * CFrame.Angles(0, 0, math.rad(roll)), k.fov or 62, k.lookAt, k.dofBlur or 0
 	end
 	if t >= keys[n].t then
 		local k = keys[n]
 		local roll = (roll90 and 90 or 0) + (k.dutchDeg or 0)
-		return CFrame.lookAt(k.pos, k.lookAt) * CFrame.Angles(0, 0, math.rad(roll)), k.fov or 62
+		return CFrame.lookAt(k.pos, k.lookAt) * CFrame.Angles(0, 0, math.rad(roll)), k.fov or 62, k.lookAt, k.dofBlur or 0
 	end
 
 	local idx = 1
@@ -182,16 +228,35 @@ local function evalCamera90(keys: { CameraKeyframe }, t: number, roll90: boolean
 	local k1, k2 = keys[idx], keys[idx + 1]
 	if k2.cut then
 		local roll = (roll90 and 90 or 0) + (k1.dutchDeg or 0)
-		return CFrame.lookAt(k1.pos, k1.lookAt) * CFrame.Angles(0, 0, math.rad(roll)), k1.fov or 62
+		return CFrame.lookAt(k1.pos, k1.lookAt) * CFrame.Angles(0, 0, math.rad(roll)), k1.fov or 62, k1.lookAt, k1.dofBlur or 0
 	end
 
-	local rawU = (t - k1.t) / math.max(k2.t - k1.t, 1e-4)
-	local u = smoothstep(rawU)
+	local rawU = math.clamp((t - k1.t) / math.max(k2.t - k1.t, 1e-4), 0, 1)
+	local mode = k1.moveMode or "catmull_glide"
+	local u = if mode == "whip_pan" then easeInOutQuint(rawU) elseif mode == "static" then 0 else smoothstep(rawU)
 
-	local p0 = (idx > 1 and not k1.cut) and keys[idx - 1].pos or k1.pos
-	local p3 = (idx + 2 <= n and not keys[idx + 2].cut) and keys[idx + 2].pos or k2.pos
-	local pos = catmullRom(p0, k1.pos, k2.pos, p3, u)
+	local pos: Vector3
+	if mode == "orbit" then
+		pos = orbitLerp(k1.pos, k2.pos, k1.lookAt, k2.lookAt, u)
+	elseif mode == "catmull_glide" then
+		local p0 = (idx > 1 and not k1.cut) and keys[idx - 1].pos or k1.pos
+		local p3 = (idx + 2 <= n and not keys[idx + 2].cut) and keys[idx + 2].pos or k2.pos
+		pos = catmullRom(p0, k1.pos, k2.pos, p3, u)
+	else
+		pos = k1.pos:Lerp(k2.pos, u)
+	end
 
+	-- Optional deterministic handheld breath / impact shake (strictly driven by t, safe under FilmTimeScale)
+	local sAmp = k1.shakeAmp or 0
+	if sAmp > 1e-4 then
+		pos += Vector3.new(
+			math.sin(t * 23.0) * sAmp * 0.6,
+			math.cos(t * 17.3) * sAmp * 0.5,
+			math.sin(t * 31.1 + 1.2) * sAmp * 0.35
+		)
+	end
+
+	local lookPos = k1.lookAt:Lerp(k2.lookAt, u)
 	local yaw1, pitch1 = dirToYawPitch(k1.lookAt - k1.pos)
 	local yaw2, pitch2 = dirToYawPitch(k2.lookAt - k2.pos)
 	local yaw = lerpAngleShortest(yaw1, yaw2, u)
@@ -200,9 +265,10 @@ local function evalCamera90(keys: { CameraKeyframe }, t: number, roll90: boolean
 	local fov = (k1.fov or 62) + ((k2.fov or 62) - (k1.fov or 62)) * u
 	local dutch = (k1.dutchDeg or 0) + ((k2.dutchDeg or 0) - (k1.dutchDeg or 0)) * u
 	local rollRad = math.rad((roll90 and 90 or 0) + dutch)
+	local dof = (k1.dofBlur or 0) + ((k2.dofBlur or 0) - (k1.dofBlur or 0)) * u
 
 	local baseCF = CFrame.new(pos) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
-	return baseCF * CFrame.Angles(0, 0, rollRad), fov
+	return baseCF * CFrame.Angles(0, 0, rollRad), fov, lookPos, dof
 end
 
 -- 7. Stage Shot 1 immediately on load & bind to RenderStepped right after Roblox camera priority
@@ -214,16 +280,18 @@ end
 
 do
 	local initT = if #plan.keys > 0 then plan.keys[1].t else 0
-	local cf0, fov0 = evalCamera90(plan.keys, initT, plan.roll90 ~= false)
+	local cf0, fov0, look0 = evalCamera90(plan.keys, initT, plan.roll90 ~= false)
 	cam.FieldOfView = fov0
 	cam.CFrame = cf0
-	camFillPart.CFrame = cf0 * CFrame.new(1.2, 0, -1.5) -- +X on +90° Z-rolled CFrame = portrait UP!
+	updateOffAxisFill(cf0, look0, fov0)
 end
 
 RunService:BindToRenderStep("GneefDirectorCam90", Enum.RenderPriority.Camera.Value + 1, function()
 	local goTime = workspace:GetAttribute("FilmGoServerTime") :: number?
 	if not goTime then return end
 	local t = workspace:GetServerTimeNow() - goTime
+	local ts = workspace:GetAttribute("FilmTimeScale")
+	local evalT = if type(ts) == "number" and ts > 0 then t * ts else t
 
 	if t < -0.50 then
 		syncFrame.BackgroundColor3 = Color3.new(0, 0, 0)
@@ -241,16 +309,26 @@ RunService:BindToRenderStep("GneefDirectorCam90", Enum.RenderPriority.Camera.Val
 		syncFrame.BackgroundTransparency = 1
 	end
 
-	local cf, fov = evalCamera90(plan.keys, t, plan.roll90 ~= false)
+	local cf, fov, lookPos, dofBlur = evalCamera90(plan.keys, evalT, plan.roll90 ~= false)
 	cam.CameraType = Enum.CameraType.Scriptable
 	cam.FieldOfView = fov
 	cam.CFrame = cf
+	updateOffAxisFill(cf, lookPos, fov)
 
-	-- On +90° Z-rolled camera CFrame, local +X points toward World +Y (portrait UP above lens)
-	camFillPart.CFrame = cf * CFrame.new(1.2, 0, -1.5)
-	local targetFill = Lighting:GetAttribute("CamFillBrightness")
-	if type(targetFill) == "number" then
-		camFillLight.Brightness = targetFill
+	local dof = Lighting:FindFirstChild("GneefDOF") :: DepthOfFieldEffect?
+	if dofBlur > 0.01 then
+		if not dof then
+			dof = Instance.new("DepthOfFieldEffect")
+			dof.Name = "GneefDOF"
+			dof.Parent = Lighting
+		end
+		dof.FocusDistance = math.max(1.5, (cf.Position - lookPos).Magnitude)
+		dof.InFocusRadius = math.max(4.5, dof.FocusDistance * 0.45)
+		dof.FarIntensity = math.clamp(dofBlur, 0, 0.45)
+		dof.NearIntensity = 0
+		dof.Enabled = true
+	elseif dof and Lighting:GetAttribute("ManualDOFOverride") ~= true then
+		dof.Enabled = false
 	end
 end)
 
@@ -258,4 +336,5 @@ return {
 	attachRolledHeadTag = attachRolledHeadTag,
 	preloadFaceTextures = preloadFaceTextures,
 	evalCamera90 = evalCamera90,
+	updateOffAxisFill = updateOffAxisFill,
 }

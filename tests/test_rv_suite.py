@@ -66,10 +66,10 @@ def write_wav(path: Path, dur_sec: float, sr: int = 48000) -> None:
 
 
 class RobloxVideoSkillsSuiteTest(unittest.TestCase):
-    def test_01_validate_single_unified_skill_and_63_lints(self) -> None:
+    def test_01_validate_single_unified_skill_and_66_lints(self) -> None:
         res = subprocess.run([sys.executable, str(VALIDATOR), str(ROOT)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("1 unified skill (/roblox-video), 63 lint rules verified two-way, 0 errors", res.stdout)
+        self.assertIn("1 unified skill (/roblox-video), 66 lint rules verified two-way, 0 errors", res.stdout)
 
     def test_02_redteam_hook_vectors_h1_h2_h4_h7(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -338,6 +338,117 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
             _, st = run_cli(ep, "status")
             self.assertEqual(st["data"]["passed_gates"], ["G1", "G2", "G3", "G4", "G5", "G6", "G7"])
             self.assertTrue(st["data"]["voice_sample_approved"])
+
+    def test_04_v130_lighting_animation_and_lint_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ep = Path(td) / "ep_v130_checks"
+            subprocess.run([sys.executable, str(NEW_EP), str(ep), "--track", "sprint", "--lang", "vi"], check=True, capture_output=True)
+
+            # Verify ActionPoseEngine & calibrated Luau modules scaffolded cleanly into episode
+            for rel in (
+                "engine/roblox/ActionPoseEngine.luau",
+                "engine/roblox/GneefFutureLighting.luau",
+                "engine/roblox/LiveFaceRig.luau",
+                "engine/roblox/Camera90DegDirector.client.luau",
+            ):
+                self.assertTrue((ep / rel).is_file(), f"Missing scaffolded {rel}")
+            pose_src = (ep / "engine/roblox/ActionPoseEngine.luau").read_text(encoding="utf-8")
+            self.assertIn("seededHash", pose_src)
+            self.assertIn("frozenAngles", pose_src)
+            light_src = (ep / "engine/roblox/GneefFutureLighting.luau").read_text(encoding="utf-8")
+            self.assertIn("interior_dramatic", light_src)
+            self.assertIn("blue_time_freeze", light_src)
+            self.assertIn("setSelectiveMonochromeWorld", light_src)
+            face_src = (ep / "engine/roblox/LiveFaceRig.luau").read_text(encoding="utf-8")
+            self.assertIn("evalFaceAtTime", face_src)
+            self.assertIn("worry_wave", face_src)
+
+            # --- WD-11 RED checks ---
+            (ep / "qa" / "world" / "cast_sheet.jpg").write_bytes(b"\xff\xd8\xff" + b"a" * 800)
+            (ep / "qa" / "world" / "set_sheet.jpg").write_bytes(b"\xff\xd8\xff" + b"b" * 800)
+            bad_wspec = {
+                "cast": [{"name": "Nhim", "shirt_id": 82391534754595, "face_system": "LiveFaceRig_v3"}],
+                "places": [
+                    {"id": "academy_classroom", "is_interior": True, "mood": "golden_azan", "bloom_threshold": 2.1, "creator_store_scripts_stripped": True, "max_surface_albedo_rgb": 238},
+                    {"id": "freeze_hall", "is_interior": True, "mood": "blue_time_freeze", "cc_saturation": 0.08, "bloom_threshold": 2.1, "creator_store_scripts_stripped": True},
+                ],
+            }
+            (ep / "world_spec.json").write_text(json.dumps(bad_wspec, indent=2), encoding="utf-8")
+            (ep / "episode" / "BadSet.luau").write_text(
+                "local STONE_LT = Color3.fromRGB(222, 212, 194)\nlocal fbL = { Brightness = 3.6 }\n",
+                encoding="utf-8",
+            )
+            rc_w_bad, rep_w_bad = run_cli(ep, "ci", "world")
+            self.assertNotEqual(rc_w_bad, 0)
+            w_codes = {i["code"] for i in rep_w_bad["data"]["issues"]}
+            self.assertIn("WD-11", w_codes)
+            self.assertGreaterEqual(sum(1 for i in rep_w_bad["data"]["issues"] if i["code"] == "WD-11"), 4)
+
+            # --- WD-11 GREEN check ---
+            good_wspec = {
+                "cast": [{"name": "Nhim", "shirt_id": 82391534754595, "face_system": "LiveFaceRig_v3"}],
+                "places": [
+                    {"id": "academy_classroom", "is_interior": True, "mood": "interior_dramatic", "bloom_threshold": 2.4, "creator_store_scripts_stripped": True, "max_surface_albedo_rgb": 205},
+                    {"id": "freeze_hall", "is_interior": True, "mood": "blue_time_freeze", "cc_saturation": -0.78, "bloom_threshold": 2.35, "creator_store_scripts_stripped": True},
+                ],
+            }
+            (ep / "world_spec.json").write_text(json.dumps(good_wspec, indent=2), encoding="utf-8")
+            (ep / "episode" / "BadSet.luau").unlink()
+            rc_w_ok, rep_w_ok = run_cli(ep, "ci", "world")
+            self.assertEqual(rc_w_ok, 0, json.dumps(rep_w_ok))
+
+            # --- SH-08 / SH-13 / SH-14 RED & GREEN checks ---
+            (ep / "qa" / "shots_contact.jpg").write_bytes(b"\xff\xd8\xff" + b"c" * 800)
+            (ep / "words.json").write_text(json.dumps({"words": [{"w": "end", "s": 44.0, "e": 44.8}]}), encoding="utf-8")
+            (ep / "episode" / "BadDirector.luau").write_text(
+                "local br = math.sin(t * 2.2 + #rec.name)\n"
+                "if p == 'idle_chat' then tr = 'wave' end\n"
+                "if p == 'frozen' and not rec.curTrack then pose = POSES.frozen end\n",
+                encoding="utf-8",
+            )
+            bad_shots = []
+            for idx in range(30):
+                t0 = idx * 1.5
+                t1 = (idx + 1) * 1.5
+                is_c = idx in (5, 10, 15, 20)
+                sh = {
+                    "id": f"S{idx + 1:02d}",
+                    "t0": t0, "t1": t1,
+                    "place_id": "academy_classroom",
+                    "size": "medium" if not is_c else "close",
+                    "fov": 60.0 if not is_c else 38.0,
+                    "cam_height_studs": 8.0 if not is_c else 5.0,
+                    "cam_move": "whip_pan" if idx == 4 else "catmull_glide",
+                    "cam_pos_start": [0, 7, 10] if idx in (1, 2, 4) else [idx * 2.0, 7, 10],
+                    "cam_pos_end": [0, 7, 10] if idx == 4 else [idx * 2.0 + 1.0, 7, 10],
+                    "look_at_start": [0, 4, 0],
+                    "look_at_end": [0, 4, 0],
+                    "actors": [{"name": "Nhim", "pos": [0, 0, 0], "pose": "cast_fire", "mood": "tuc_nhe"}] if idx in (1, 2) else (
+                        [{"name": "Nhim", "pos": [0, 0, 0]}, {"name": "Mom", "pos": [1.5, 0, 0]}] if idx % 2 == 0 else [{"name": "Nhim", "pos": [0, 0, 0]}]
+                    ),
+                }
+                bad_shots.append(sh)
+            (ep / "shots.json").write_text(json.dumps({"roll_90_deg": True, "shots": bad_shots}, indent=2), encoding="utf-8")
+            rc_s_bad, rep_s_bad = run_cli(ep, "ci", "shots")
+            self.assertNotEqual(rc_s_bad, 0)
+            s_codes = {i["code"] for i in rep_s_bad["data"]["issues"]}
+            self.assertIn("SH-08", s_codes)
+            self.assertIn("SH-13", s_codes)
+            self.assertIn("SH-14", s_codes)
+
+            # Fix shots & Luau -> passes cleanly!
+            (ep / "episode" / "BadDirector.luau").unlink()
+            for idx, sh in enumerate(bad_shots):
+                sh["cam_move"] = "catmull_glide"
+                sh["cam_pos_start"] = [idx * 2.5, 7, 10]
+                sh["cam_pos_end"] = [idx * 2.5 + 1.2, 7, 10]
+                if idx in (1, 2):
+                    sh["actors"][0]["beats"] = [{"u": 0.0, "pose": "idle"}, {"u": 0.25, "pose": "cast_power"}]
+                if len(sh["actors"]) == 2:
+                    sh["allow_intimate_contact"] = True
+            (ep / "shots.json").write_text(json.dumps({"roll_90_deg": True, "shots": bad_shots}, indent=2), encoding="utf-8")
+            rc_s_ok, rep_s_ok = run_cli(ep, "ci", "shots")
+            self.assertEqual(rc_s_ok, 0, json.dumps(rep_s_ok))
 
 
 if __name__ == "__main__":
