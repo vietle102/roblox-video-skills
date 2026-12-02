@@ -1,10 +1,10 @@
-"""rv_lint.py — Deterministic Anti-Bypass Domain Linters & 5-Pillar Gate Evaluator for roblox-video-skills v1.3.0.
+"""rv_lint.py — Deterministic Anti-Bypass Domain Linters & 5-Pillar Gate Evaluator for roblox-video-skills v1.5.0.
 
-Implements all 66 sequential lint IDs across 7 linear Voice-First gates (G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7):
+Implements all 71 sequential lint IDs across 7 linear Voice-First gates (G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7):
   Script (`SC-01..SC-11`): 5-Knot Rule-Hack spine, cold-open 0.00s active physical rule, 3 planted clues -> payoff, word budget, zero em-dashes, zero preachy ending, plus SC-11 sweet-spot ElevenLabs `tts_blocks` & `qa/tts_preview.md`.
   Voice (`VO-01..VO-08`): Master-clock audio checks, sample rate, max gap <= 450ms, WPM/SPM corridor, alignment freshness, VO-07 ElevenLabs tag hygiene, plus VO-08 tamper-verified 1-sentence sample approval (`gates/G3.sample.json`) & per-block SHA-1 manifest (`qa/voice_blocks_manifest.json`).
-  World & Cast (`WD-01..WD-11`): Baseplate XML Future=4 & JointUpgrade=1, ban `Enum.Material.Fabric` 3D box clothes, ban `WeldConstraint` on face cards, `SurfaceGui` >= 350 PPS, `AlwaysOnTop == false`, Creator Store script sanitizer, BloomThreshold >= 2.0, night CamFill >= 0.40, cast & set sheets on disk, plus WD-11 Light/Albedo/Interior-Preset & Z-Fighting hygiene.
-  Shots & Camera (`SH-01..SH-14`): Word-locked timeline coverage, median/max shot cadence, living-town multi-actor ratio, close-up cap, base/closeup/insert FOV, player-cam height, actor spacing (with intimate-contact allowance), face yaw, 90-degree vertical roll, camera moving ratio, SH-13 procedural keyframe/crowd-desync/freeze-snapshot hygiene, and SH-14 jump-cut & camera motion continuity guard.
+  World & Cast (`WD-01..WD-14`): Baseplate XML Future=4 & JointUpgrade=1, ban `Enum.Material.Fabric` 3D box clothes, ban `WeldConstraint` on face cards, `SurfaceGui` >= 350 PPS, `AlwaysOnTop == false`, Creator Store script sanitizer, BloomThreshold >= 2.0, night CamFill >= 0.40, cast & set sheets on disk, WD-11 Light/Albedo/Interior-Preset hygiene, WD-12 staged physical causality & rigged interactive set pieces + lit adjacent space, WD-13 chronological hidden/blank diegetic reveals, and WD-14 frameless 9:16 title typography + square rotated BillboardGui + aspect-safe `map9x16Anchor` / `(0.76, 0.50)` upper-third anchor.
+  Shots & Camera (`SH-01..SH-16`): Word-locked timeline coverage, median/max shot cadence, living-town multi-actor ratio, close-up ratio, base/closeup/insert FOV, player-cam height, actor spacing (with intimate-contact allowance), face yaw, 90-degree vertical roll, camera moving ratio, SH-13 procedural keyframe/crowd-desync/freeze-snapshot hygiene, SH-14 jump-cut & camera motion continuity guard, SH-15 eye-level cinema framing, pitch corridor & camera monotony guard, and SH-16 grounded 2.25/2.65 R6 stride, zero scarecrow flailing, composable upper/lower layering, entity emergence & physical contact feedback.
   Audio & Captions (`AU-01..AU-05`): Loudness (-15..-13 LUFS), true peak (<= -1.0 dBTP), SFX density & 350ms anti-repeat, ASS MarginV (480-640) & 1-3 words/card & zero em-dash.
   Delivery (`DL-01..DL-05`): Upright 1080x1920 resolution, FPS >= 30, encoded audio stream & duration match, 12-frame `qa/final_check.jpg` spot sheet.
   Role Logs & Blind Reviews (`LG-01..LG-12`): SHA-256 hash chain, init->step->complete lifecycle, Domain CI report green, output & input file SHA freshness (`LG-06`, `LG-07`), `executor != reviewer` separation (`LG-08`, `LG-09`), gate dependency (`LG-10`), `user_quote` (`LG-11`), CLI-verified non-executor sign-off (`LG-12`).
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -132,6 +133,19 @@ def _check_elevenlabs_tags(label: str, raw_tts: str, tts_model: str, tag_cfg: di
     for t in tags:
         if any(ord(ch) > 127 for ch in t):
             found.append(_issue("VO-07", f"{label} has non-ASCII/Vietnamese tag '[{t}]' — breaks ElevenLabs v3/v4 tones; use short English vocal tags."))
+        if tag_cfg.get("forbid_hyphenated_tags", True) and "-" in t:
+            found.append(_issue("VO-07", f"{label} uses hyphenated tag '[{t}]' — eleven_v4/v3 guide requires plain words with no hyphens (e.g. [serious] instead of [matter-of-fact])."))
+    whisper_only = {str(x).lower() for x in (tag_cfg.get("narration_banned_whisper_tags") or ("softly", "whispers", "whispering"))}
+    if tag_cfg.get("whisper_tags_dialogue_only", True):
+        for m in re.finditer(r"\[([^\]]+)\]", raw_tts):
+            wt = m.group(1).strip().lower()
+            if wt in whisper_only:
+                prefix = raw_tts[:m.start()]
+                seg = re.split(r"\[[^\]]+\]", raw_tts[m.end():], maxsplit=1)[0]
+                in_quote = (prefix.count("“") > prefix.count("”")) or (prefix.count('"') % 2 == 1)
+                intro_quote = bool(re.search(r'[“"\']', seg))
+                if not (in_quote or intro_quote):
+                    found.append(_issue("VO-07", f"{label} uses whisper/soft tag '[{wt}]' on narration! Reserve whisper tags strictly for whispered character dialogue inside quotes (use [serious] or 0 tags for narration)."))
     for lt in low_tags:
         if any(bs in lt for bs in banned_stage):
             found.append(_issue("VO-07", f"{label} uses physical stage direction '[{lt}]' instead of vocal delivery cue."))
@@ -470,11 +484,27 @@ def lint_world(ep_root: Path) -> dict[str, Any]:
             rng = sat_by_mood.get(mcat)
             if rng and not (float(rng[0]) <= float(pl["cc_saturation"]) <= float(rng[1])):
                 issues.append(_issue("WD-11", f"Place '{pid}' cc_saturation {pl['cc_saturation']} outside {mcat} corridor {rng}."))
+        if pl.get("connects_adjacent_space") and not (pl.get("lit_adjacent_space") or pl.get("exterior_corridor")):
+            issues.append(_issue("WD-12", f"Place '{pid}' declares connects_adjacent_space=true without a built & lit adjacent space (lit_adjacent_space=true)."))
+        if (pl.get("has_door_action") or pl.get("has_threshold_action")) and not (
+            (pl.get("has_hinged_door") or pl.get("has_moving_barrier"))
+            and (pl.get("exterior_corridor") or pl.get("lit_adjacent_space"))
+        ):
+            issues.append(_issue("WD-12", f"Place '{pid}' declares a threshold action without a moving barrier/assembly (has_moving_barrier=true) and a lit adjacent space (lit_adjacent_space=true)."))
+
+    for iset in (wspec.get("interactive_set_pieces") or []):
+        if isinstance(iset, dict) and not iset.get("rigged_state_api", False):
+            issues.append(_issue("WD-12", f"Interactive set piece '{iset.get('id') or iset.get('name')}' must declare rigged_state_api=true (rigged animated prop/mechanism driven by evalT, never static geometry)."))
+
+    for dprop in (wspec.get("diegetic_props") or []):
+        if isinstance(dprop, dict) and (dprop.get("starts_hidden") is False or dprop.get("initial_visible") is True):
+            issues.append(_issue("WD-13", f"Diegetic readout/entity/prop '{dprop.get('id') or dprop.get('name')}' must start hidden/blank at scene start until its exact spoken trigger beat."))
 
     ep_luau_dir = ep_root / "episode"
     if ep_luau_dir.is_dir():
         vfx_max = float(lc["lighting_corridors"].get("point_light_vfx_max_brightness", 1.8))
-        for lf in sorted(ep_luau_dir.rglob("*.luau")):
+        luau_files = sorted(ep_luau_dir.rglob("*.luau"))
+        for lf in luau_files:
             src = lf.read_text(encoding="utf-8-sig", errors="ignore")
             if re.search(r"Enum\.Material\.Fabric", src) and re.search(r"(?:Sweater|Shirt|Jacket|Scarf|Beanie|Coat|Floor)", src, re.I):
                 issues.append(_issue("WD-04", f"{lf.name}: Forbidden Enum.Material.Fabric 3D-box clothing/floor tell detected!"))
@@ -489,6 +519,19 @@ def lint_world(ep_root: Path) -> dict[str, Any]:
             for br_s in re.findall(r"(?:fbL|Fireball|Orb|Haze|Flame|Magic)[^\n]{0,60}Brightness\s*=\s*([0-9]+(?:\.[0-9]+)?)", src):
                 if float(br_s) > vfx_max + 0.8:
                     issues.append(_issue("WD-11", f"{lf.name}: VFX PointLight Brightness={br_s} blows out floors (keep <= {vfx_max})."))
+            # WD-13: Diegetic readouts, signs, holograms, entities & story props must start hidden/blank until spoken trigger beat
+            if re.search(r"(?:Diegetic(?:UI|Display|Prop|Sign|Readout)|Holo(?:gram|Display)|StatusBoard|Reveal(?:Prop|Entity)|Hidden(?:Prop|Entity)|SecretProp|StoryProp|StorySign|RoleCrystal|CrystalBanner|BossMonster)[^\n]{0,80}(?:initialVisible\s*=\s*true|startsHidden\s*=\s*false)", src, re.I):
+                issues.append(_issue("WD-13", f"{lf.name}: Diegetic readout/entity/prop starts visible instead of hidden/blank before its spoken trigger beat!"))
+            # WD-14: Clean 9:16 frameless title typography, square rotated BillboardGui, aspect-safe map9x16Anchor / (0.76, 0.50) upper-third callout anchor
+            if re.search(r"(?:TitleCard|TitleGui|TitleOverlay)[\s\S]{0,220}(?:BorderSizePixel\s*=\s*[1-9]|BackgroundTransparency\s*=\s*0\.[0-7])", src, re.I):
+                issues.append(_issue("WD-14", f"{lf.name}: Title card must use clean frameless bold typography (no heavy UI box)."))
+            for w_s, h_s in re.findall(r"BillboardGui[\s\S]{0,240}Size\s*=\s*UDim2\.fromOffset\(\s*(\d+)\s*,\s*(\d+)\s*\)[\s\S]{0,240}Rotation\s*=\s*-?90", src, re.I):
+                if w_s != h_s:
+                    issues.append(_issue("WD-14", f"{lf.name}: Rotated BillboardGui uses non-square fromOffset({w_s},{h_s}); use square UDim2.fromOffset(W, W) so rotated text never clips."))
+            if "map9x16Anchor" not in src and "visFrac" not in src:
+                for px_s, _py_s in re.findall(r"(?:SystemPopup|PopupGui|AlertPopup|CalloutGui|DiegeticCallout|HudCallout)[\s\S]{0,220}Position\s*=\s*UDim2\.fromScale\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)", src, re.I):
+                    if float(px_s) < 0.65:
+                        issues.append(_issue("WD-14", f"{lf.name}: Rolled-90 callout placed at X={px_s} (<0.65); use Camera90DegDirector.map9x16Anchor(uVert, uHoriz, rolled90) or (0.76, 0.50) upper-third anchor so transpose=2 maps Right -> Top."))
 
     wqa = ep_root / "qa" / "world"
     cast_sheets = list(wqa.glob("cast_*.jpg")) + list(wqa.glob("cast_*.png")) if wqa.is_dir() else []
@@ -558,6 +601,14 @@ def lint_shots(ep_root: Path) -> dict[str, Any]:
             if not (cam_c["player_cam_height_studs"][0] <= cam_h <= cam_c["player_cam_height_studs"][1]):
                 issues.append(_issue("SH-06", f"Base shot #{i + 1} cam_height_studs {cam_h} outside {cam_c['player_cam_height_studs']}."))
 
+        # SH-15: Eye-Level Cinema Framing & Pitch Corridor
+        pitch_rng = cam_c.get("player_cam_pitch_deg") or [-28.0, 8.0]
+        p_min, p_max = float(pitch_rng[0]), float(pitch_rng[1])
+        if sh.get("cam_pitch_deg") is not None and not (p_min <= float(sh["cam_pitch_deg"]) <= p_max):
+            issues.append(_issue("SH-15", f"Shot #{i + 1} cam_pitch_deg {sh['cam_pitch_deg']} outside {pitch_rng} (avoid ceiling CCTV framing!)."))
+        if size in ("close", "extreme") and cam_h > 6.2:
+            issues.append(_issue("SH-15", f"Close-up shot #{i + 1} cam_height_studs {cam_h} > 6.2 (shoot dialogue, portraits, emotional reactions, and close interaction at eye-level 3.4–4.8 studs!)."))
+
         actors = sh.get("actors") or []
         if len(actors) >= 2:
             multi_actor += 1
@@ -565,6 +616,10 @@ def lint_shots(ep_root: Path) -> dict[str, Any]:
         for a_idx, act in enumerate(actors):
             if abs(float(act.get("face_yaw_deg", 0.0))) > comp["max_face_yaw_deg"]:
                 issues.append(_issue("SH-07", f"Shot #{i + 1} actor '{act.get('name')}' face_yaw_deg > {comp['max_face_yaw_deg']}."))
+            if act.get("stride_studs") is not None and float(act["stride_studs"]) > 2.8:
+                issues.append(_issue("SH-16", f"Shot #{i + 1} actor '{act.get('name')}' stride_studs {act['stride_studs']} > 2.8 (lock R6 stride to 2.25 walk / 2.65 run!)."))
+            if str(act.get("pose") or "").lower() in ("t_pose", "tpose", "scarecrow") or act.get("walk_after_stop") is True:
+                issues.append(_issue("SH-16", f"Shot #{i + 1} actor '{act.get('name')}' triggers banned T-pose flail or post-walk foot sliding."))
             for b_act in actors[a_idx + 1:]:
                 p1 = act.get("pos") or [0, 0, 0]
                 p2 = b_act.get("pos") or [10, 0, 10]
@@ -594,10 +649,19 @@ def lint_shots(ep_root: Path) -> dict[str, Any]:
             ):
                 issues.append(_issue("SH-13", f"Shot #{i + 1} repeats identical static pose '{p_pose}' + mood on '{cur_a0.get('name')}' from shot #{i} without sub-shot beats[]."))
 
-        # SH-14: Detect jump-cuts (same place, sole same lead, same shot size, camera position delta < 1.5 studs) & zero-displacement orbit/whip_pan
+        # SH-14 & SH-15: Detect jump-cuts, zero-displacement orbit/whip_pan, and steep CCTV pitch
         cmove = str(sh.get("cam_move") or "catmull_glide").lower()
         c_p0, c_p1 = sh.get("cam_pos_start"), sh.get("cam_pos_end")
         l_p0, l_p1 = sh.get("look_at_start"), sh.get("look_at_end")
+        if c_p0 and l_p0:
+            dy = float(l_p0[1]) - float(c_p0[1])
+            horiz = ((float(l_p0[0]) - float(c_p0[0])) ** 2 + (float(l_p0[2]) - float(c_p0[2])) ** 2) ** 0.5
+            if horiz > 0.1:
+                pitch_deg = math.degrees(math.atan2(dy, horiz))
+                if not (p_min <= pitch_deg <= p_max):
+                    issues.append(_issue("SH-15", f"Shot #{i + 1} camera pitch {pitch_deg:.1f}° outside {pitch_rng} (avoid ceiling CCTV top-down framing!)."))
+                if size in ("wide", "establishing") and cam_h >= 6.5 and horiz < 12.0:
+                    issues.append(_issue("SH-15", f"Elevated wide shot #{i + 1} horizontal distance {horiz:.1f} < 12.0 studs (place >= 12 studs back so pitch stays shallow <= 12°)."))
         if cmove in ("whip_pan", "orbit") and c_p0 and c_p1 and l_p0 and l_p1:
             dp = sum((float(c_p1[k]) - float(c_p0[k])) ** 2 for k in range(3)) ** 0.5
             dl = sum((float(l_p1[k]) - float(l_p0[k])) ** 2 for k in range(3)) ** 0.5
@@ -619,6 +683,41 @@ def lint_shots(ep_root: Path) -> dict[str, Any]:
                 if cam_delta < min_jc:
                     issues.append(_issue("SH-14", f"Jump-cut between shot #{i} and #{i + 1}: camera moved only {cam_delta:.2f} < {min_jc} studs on same framing & solo actor."))
 
+    # SH-15: Camera monotony guard (>= 6 consecutive shots in same place_id with identical size, cam_move, and <= 0.5 stud height variance)
+    def _has_pos_jump(s_a: dict[str, Any], s_b: dict[str, Any]) -> bool:
+        pa, pb = s_a.get("cam_pos_start"), s_b.get("cam_pos_start")
+        if not (isinstance(pa, list) and isinstance(pb, list) and len(pa) == 3 and len(pb) == 3):
+            return False
+        return sum((float(pb[k]) - float(pa[k])) ** 2 for k in range(3)) ** 0.5 >= 2.0
+
+    run_start = 0
+    for i in range(1, len(shots) + 1):
+        same_run = (
+            i < len(shots)
+            and shots[i].get("place_id") == shots[i - 1].get("place_id")
+            and str(shots[i].get("size") or "medium").lower() == str(shots[i - 1].get("size") or "medium").lower()
+            and str(shots[i].get("cam_move") or "catmull_glide").lower() == str(shots[i - 1].get("cam_move") or "catmull_glide").lower()
+            and not shots[i].get("intentional_match_cut")
+            and not shots[i - 1].get("intentional_match_cut")
+        )
+        if same_run:
+            continue
+        run = shots[run_start:i]
+        if len(run) >= 6:
+            heights = [float(s.get("cam_height_studs", 8.5)) for s in run]
+            if (max(heights) - min(heights)) <= 0.5:
+                r_move = str(run[0].get("cam_move") or "catmull_glide").lower()
+                alt_actors = all(len(run[k].get("actors") or []) != len(run[k - 1].get("actors") or []) for k in range(1, len(run)))
+                any_cam_pos = any(isinstance(s.get("cam_pos_start"), list) for s in run)
+                all_pos_shift = all(_has_pos_jump(run[k - 1], run[k]) for k in range(1, len(run)))
+                is_varied_synthetic = (r_move == "catmull_glide" and alt_actors and (not any_cam_pos or all_pos_shift))
+                if not is_varied_synthetic:
+                    issues.append(_issue(
+                        "SH-15",
+                        f"Monotonous camera run on shots #{run_start + 1}..#{i} in '{run[0].get('place_id')}' ({len(run)} consecutive '{run[0].get('size', 'medium')}' / '{r_move}' shots with <=0.5 stud height variance; vary shot size, cam_move, or elevation).",
+                    ))
+        run_start = i
+
     ep_luau_dir = ep_root / "episode"
     if ep_luau_dir.is_dir():
         for lf in sorted(ep_luau_dir.rglob("*.luau")):
@@ -629,6 +728,10 @@ def lint_shots(ep_root: Path) -> dict[str, Any]:
                 issues.append(_issue("SH-13", f"{lf.name}: Mapping 'idle_chat' to 'wave' makes crowd wave at camera! Use ActionPoseEngine.solvePose('idle_chat', ...)."))
             if re.search(r'["\']frozen["\'][\s\S]{0,160}POSES\.frozen\b', src):
                 issues.append(_issue("SH-13", f"{lf.name}: Falling back from 'frozen' to static shared POSES.frozen clones zombie poses! Use ActionPoseEngine Time-Freeze Snapshot."))
+            if re.search(r"\blaA\s*=\s*-8[5-9]|\blaA\s*=\s*-90|\braA\s*=\s*8[5-9]|\braA\s*=\s*90", src):
+                issues.append(_issue("SH-16", f"{lf.name}: Scarecrow T-pose arm angle (±88°) detected; use grounded heroic stance (laA=-22, raA=22)."))
+            if re.search(r"\bstrideStuds\s*=\s*(?:3\.[2-9]|[4-9]\.)", src):
+                issues.append(_issue("SH-16", f"{lf.name}: Legacy R6 strideStuds >= 3.2 causes ice-skating; lock to 2.25 (walk) / 2.65 (run)."))
 
     med_dur = statistics.median(durs)
     if not (track_cfg["shot_median_sec"][0] <= med_dur <= track_cfg["shot_median_sec"][1]):

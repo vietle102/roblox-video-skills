@@ -66,10 +66,10 @@ def write_wav(path: Path, dur_sec: float, sr: int = 48000) -> None:
 
 
 class RobloxVideoSkillsSuiteTest(unittest.TestCase):
-    def test_01_validate_single_unified_skill_and_66_lints(self) -> None:
+    def test_01_validate_single_unified_skill_and_71_lints(self) -> None:
         res = subprocess.run([sys.executable, str(VALIDATOR), str(ROOT)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("1 unified skill (/roblox-video), 66 lint rules verified two-way, 0 errors", res.stdout)
+        self.assertIn("1 unified skill (/roblox-video), 71 lint rules verified two-way, 0 errors", res.stdout)
 
     def test_02_redteam_hook_vectors_h1_h2_h4_h7(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -146,7 +146,7 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
                 lines.append({"id": idx, "knot": "K1_RULE_HOOK", "speaker": "narrator", "text": txt})
 
             tts_blocks = []
-            tag_cycle = ["[matter-of-fact]", "[curious]", "[tense]", "[ominous]", "[whispers]", "[serious]", "[amused]", "[deadpan]"]
+            tag_cycle = ["[happy]", "[curious]", "[nervous]", "[dramatically]", "[sarcastic]", "[serious]", "[excited]", "[cautiously]"]
             for b_idx in range(8):
                 l1, l2 = lines[b_idx * 2], lines[b_idx * 2 + 1]
                 clean_pair = f"{l1['text'].replace('*', '')}. {l2['text'].replace('*', '')}."
@@ -176,6 +176,21 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
             # Spoofed tts_provider "eleven-labs" MUST FAIL SC-11!
             (ep / "script.json").write_text(json.dumps(dict(script_obj, tts_provider="eleven-labs"), ensure_ascii=False, indent=2), encoding="utf-8")
             self.assertNotEqual(run_cli(ep, "ci", "script")[0], 0)
+
+            # Hyphenated tag [matter-of-fact] & narration [softly] outside quotes MUST FAIL VO-07!
+            bad_hyphen = json.loads(json.dumps(script_obj))
+            bad_hyphen["tts_blocks"][0]["tts_text"] = "[matter-of-fact] " + bad_hyphen["tts_blocks"][0]["tts_text"].split(" ", 1)[1]
+            (ep / "script.json").write_text(json.dumps(bad_hyphen, ensure_ascii=False, indent=2), encoding="utf-8")
+            rc_hy, out_hy = run_cli(ep, "ci", "script")
+            self.assertNotEqual(rc_hy, 0)
+            self.assertTrue(any(i.get("code") == "VO-07" for i in out_hy.get("data", {}).get("issues", [])))
+
+            bad_soft = json.loads(json.dumps(script_obj))
+            bad_soft["tts_blocks"][0]["tts_text"] = "[softly] " + bad_soft["tts_blocks"][0]["tts_text"].split(" ", 1)[1]
+            (ep / "script.json").write_text(json.dumps(bad_soft, ensure_ascii=False, indent=2), encoding="utf-8")
+            rc_sf, out_sf = run_cli(ep, "ci", "script")
+            self.assertNotEqual(rc_sf, 0)
+            self.assertTrue(any(i.get("code") == "VO-07" for i in out_sf.get("data", {}).get("issues", [])))
 
             # Valid script (saved with UTF-8 BOM) + 0-credit preview (auto-resolving v3_storyteller from tts_model!)
             (ep / "script.json").write_bytes(("\ufeff" + json.dumps(script_obj, ensure_ascii=False, indent=2)).encode("utf-8"))
@@ -449,6 +464,306 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
             (ep / "shots.json").write_text(json.dumps({"roll_90_deg": True, "shots": bad_shots}, indent=2), encoding="utf-8")
             rc_s_ok, rep_s_ok = run_cli(ep, "ci", "shots")
             self.assertEqual(rc_s_ok, 0, json.dumps(rep_s_ok))
+
+    def test_05_v140_cinema_framing_locomotion_and_world_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ep = Path(td) / "ep_v140_checks"
+            subprocess.run([sys.executable, str(NEW_EP), str(ep), "--track", "sprint", "--lang", "vi"], check=True, capture_output=True)
+
+            # 1. Verify ActionPoseEngine v1.4.0 upgrades + widened standards
+            pose_src = (ep / "engine/roblox/ActionPoseEngine.luau").read_text(encoding="utf-8")
+            self.assertIn("2.25", pose_src)
+            self.assertIn("2.65", pose_src)
+            self.assertIn("beatBlendSec", pose_src)
+            for pose_name in (
+                "inspect_low", "hold_object_chest", "melee_ready", "melee_flurry", "push_heavy",
+                "book_touch", "book_hold_open", "knife_ready", "knife_flurry", "door_slam_push",
+            ):
+                self.assertIn(pose_name, pose_src)
+            self.assertNotIn("laA = lerp(-8, -88, k)", pose_src)
+            self.assertNotIn("raA = lerp(8, 88, k)", pose_src)
+
+            lc = json.loads((ep / "standards/lighting_and_camera.json").read_text(encoding="utf-8"))
+            self.assertEqual(lc["camera_corridors"]["player_cam_height_studs"], [3.2, 12.5])
+            self.assertEqual(lc["camera_corridors"]["player_cam_pitch_deg"], [-28.0, 8.0])
+            pc = json.loads((ep / "standards/pacing.json").read_text(encoding="utf-8"))
+            self.assertEqual(pc["composition"]["closeup_shot_ratio"], [0.12, 0.45])
+
+            # 2. WD-12 / WD-13 / WD-14 RED checks
+            (ep / "qa" / "world" / "cast_sheet.jpg").write_bytes(b"\xff\xd8\xff" + b"a" * 800)
+            (ep / "qa" / "world" / "set_sheet.jpg").write_bytes(b"\xff\xd8\xff" + b"b" * 800)
+            (ep / "world_spec.json").write_text(json.dumps({
+                "cast": [{"name": "Nhim", "shirt_id": 82391534754595, "face_system": "LiveFaceRig_v3"}],
+                "places": [
+                    {"id": "hallway_room", "is_interior": True, "mood": "interior_dramatic", "bloom_threshold": 2.2, "creator_store_scripts_stripped": True, "has_threshold_action": True, "has_moving_barrier": False, "lit_adjacent_space": False},
+                    {"id": "courtyard", "is_interior": False, "mood": "day", "bloom_threshold": 2.2, "creator_store_scripts_stripped": True},
+                ],
+                "diegetic_props": [{"id": "StoryReadout", "starts_hidden": False}],
+            }, indent=2), encoding="utf-8")
+            (ep / "episode" / "BadWorld140.luau").write_text(
+                "local TitleCard = { BorderSizePixel = 2, BackgroundTransparency = 0.2 }\n"
+                "local bb = Instance.new('BillboardGui'); bb.Size = UDim2.fromOffset(300, 120); local lbl = { Rotation = 90 }\n"
+                "local DiegeticCallout = { Position = UDim2.fromScale(0.50, 0.15) }\n",
+                encoding="utf-8",
+            )
+            rc_w_bad, rep_w_bad = run_cli(ep, "ci", "world")
+            self.assertNotEqual(rc_w_bad, 0)
+            w_codes = {i["code"] for i in rep_w_bad["data"]["issues"]}
+            self.assertTrue({"WD-12", "WD-13", "WD-14"}.issubset(w_codes), f"Got {w_codes}")
+
+            # WD-12 / WD-13 / WD-14 GREEN check
+            (ep / "world_spec.json").write_text(json.dumps({
+                "cast": [{"name": "Nhim", "shirt_id": 82391534754595, "face_system": "LiveFaceRig_v3"}],
+                "places": [
+                    {"id": "hallway_room", "is_interior": True, "mood": "interior_dramatic", "bloom_threshold": 2.2, "creator_store_scripts_stripped": True, "has_threshold_action": True, "has_moving_barrier": True, "lit_adjacent_space": True},
+                    {"id": "courtyard", "is_interior": False, "mood": "day", "bloom_threshold": 2.2, "creator_store_scripts_stripped": True},
+                ],
+                "diegetic_props": [{"id": "StoryReadout", "starts_hidden": True}],
+            }, indent=2), encoding="utf-8")
+            (ep / "episode" / "BadWorld140.luau").write_text(
+                "local function setThresholdOpen(deg) local BarrierAssembly = deg end\n"
+                "local TitleCard = { BorderSizePixel = 0, BackgroundTransparency = 1 }\n"
+                "local bb = Instance.new('BillboardGui'); bb.Size = UDim2.fromOffset(300, 300); local lbl = { Rotation = 90 }\n"
+                "local DiegeticCallout = { Position = UDim2.fromScale(0.76, 0.50) }\n",
+                encoding="utf-8",
+            )
+            rc_w_ok, rep_w_ok = run_cli(ep, "ci", "world")
+            self.assertEqual(rc_w_ok, 0, json.dumps(rep_w_ok))
+
+            # 3. SH-15 / SH-16 RED checks (steep CCTV angle, strideStuds=3.6, scarecrow ±88°)
+            (ep / "qa" / "shots_contact.jpg").write_bytes(b"\xff\xd8\xff" + b"c" * 800)
+            (ep / "words.json").write_text(json.dumps({"words": [{"w": "end", "s": 44.0, "e": 44.8}]}), encoding="utf-8")
+            (ep / "episode" / "BadPose140.luau").write_text(
+                "local badPose = { laA = -88, raA = 88 }\nlocal strideStuds = 3.6\n",
+                encoding="utf-8",
+            )
+            shots_140 = []
+            for idx in range(30):
+                is_c = idx in range(0, 12)  # 40% close-ups (legal under widened 12-45%!)
+                shots_140.append({
+                    "id": f"S{idx + 1:02d}",
+                    "t0": idx * 1.5, "t1": (idx + 1) * 1.5,
+                    "place_id": "hallway_room",
+                    "size": "close" if is_c else "medium",
+                    "fov": 38.0 if is_c else 60.0,
+                    "cam_height_studs": 4.2 if is_c else 3.8,
+                    "cam_move": "catmull_glide",
+                    "cam_pos_start": [idx * 2.5, 11.0, 4.0] if idx == 15 else [idx * 2.5, 4.2, 8.0],
+                    "cam_pos_end": [idx * 2.5 + 1.0, 4.2, 8.0],
+                    "look_at_start": [idx * 2.5, 3.8, 0.0],
+                    "look_at_end": [idx * 2.5, 3.8, 0.0],
+                    "actors": [{"name": "Nhim", "pos": [0, 0, 0], "stride_studs": 3.6 if idx == 2 else 2.25}] + (
+                        [{"name": "Mom", "pos": [4.0, 0, 0]}] if idx % 2 == 0 else []
+                    ),
+                })
+            (ep / "shots.json").write_text(json.dumps({"roll_90_deg": True, "shots": shots_140}, indent=2), encoding="utf-8")
+            rc_s_bad, rep_s_bad = run_cli(ep, "ci", "shots")
+            self.assertNotEqual(rc_s_bad, 0)
+            s_codes = {i["code"] for i in rep_s_bad["data"]["issues"]}
+            self.assertIn("SH-15", s_codes, f"Got {s_codes}")
+            self.assertIn("SH-16", s_codes, f"Got {s_codes}")
+
+            # SH-15 / SH-16 GREEN check (eye-level 4.2 studs, 40% close-up ratio, 2.25 stride)
+            (ep / "episode" / "BadPose140.luau").unlink()
+            shots_140[15]["cam_pos_start"] = [15 * 2.5, 4.2, 8.0]
+            shots_140[2]["actors"][0]["stride_studs"] = 2.25
+            (ep / "shots.json").write_text(json.dumps({"roll_90_deg": True, "shots": shots_140}, indent=2), encoding="utf-8")
+            rc_s_ok, rep_s_ok = run_cli(ep, "ci", "shots")
+            self.assertEqual(rc_s_ok, 0, json.dumps(rep_s_ok))
+
+    def test_06_v150_camera_and_animation_engine_upgrades(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ep = Path(td) / "ep_v150_checks"
+            subprocess.run([sys.executable, str(NEW_EP), str(ep), "--track", "sprint", "--lang", "vi"], check=True, capture_output=True)
+
+            # (a) Camera90DegDirector.client.luau v1.5.0 exports & cinema features
+            cam_src = (ep / "engine/roblox/Camera90DegDirector.client.luau").read_text(encoding="utf-8")
+            for tok in ("frameShot", "map9x16Anchor", "get9x16SafeRect", "dolly_zoom", "crash_zoom", "impactAmp", "followActor"):
+                self.assertIn(tok, cam_src, f"Camera90DegDirector missing {tok}")
+
+            # (b) ActionPoseEngine.luau v1.5.0 composable exports
+            pose_src = (ep / "engine/roblox/ActionPoseEngine.luau").read_text(encoding="utf-8")
+            for tok in ("layerUpperOverLower", "composeKeyframes", "computeWorldGaze", "evalPathLocomotion"):
+                self.assertIn(tok, pose_src, f"ActionPoseEngine missing {tok}")
+
+            # (c) De-overfitted WD-12 (no false positive on "mở cửa hàng bánh" without DoorLeaf; catches unrigged interactive_set_pieces & unlit connects_adjacent_space) + WD-14 map9x16Anchor
+            (ep / "qa" / "world" / "cast_sheet.jpg").write_bytes(b"\xff\xd8\xff" + b"a" * 800)
+            (ep / "qa" / "world" / "set_sheet.jpg").write_bytes(b"\xff\xd8\xff" + b"b" * 800)
+            (ep / "script.json").write_text(
+                json.dumps({"lines": [{"id": 1, "text": "Sáng nay tôi mở cửa hàng bánh ở góc phố yên tĩnh."}]}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            (ep / "episode" / "BakerySet.luau").write_text(
+                "local pos, rot = Camera90DegDirector.map9x16Anchor(0.76, 0.50, true)\n"
+                "local SystemPopup = { Position = UDim2.fromScale(0.50, 0.20) } -- fallback ignored when map9x16Anchor/visFrac is used\n"
+                "SystemPopup.Position = pos\n",
+                encoding="utf-8",
+            )
+            bad_wspec_150 = {
+                "cast": [{"name": "Nhim", "shirt_id": 82391534754595, "face_system": "LiveFaceRig_v3"}],
+                "places": [
+                    {"id": "bakery_interior", "is_interior": True, "mood": "warm_interior", "bloom_threshold": 2.2, "creator_store_scripts_stripped": True, "connects_adjacent_space": True, "lit_adjacent_space": False},
+                    {"id": "street", "is_interior": False, "mood": "day", "bloom_threshold": 2.2, "creator_store_scripts_stripped": True},
+                ],
+                "interactive_set_pieces": [{"id": "BakeryAwningGear", "rigged_state_api": False}],
+            }
+            (ep / "world_spec.json").write_text(json.dumps(bad_wspec_150, indent=2), encoding="utf-8")
+            rc_w_bad, rep_w_bad = run_cli(ep, "ci", "world")
+            self.assertNotEqual(rc_w_bad, 0)
+            wd12_msgs = [i["message"] for i in rep_w_bad["data"]["issues"] if i["code"] == "WD-12"]
+            self.assertEqual(len(wd12_msgs), 2, f"Expected 2 WD-12 issues, got {wd12_msgs}")
+            self.assertFalse(any(i["code"] == "WD-14" for i in rep_w_bad["data"]["issues"]), f"Unexpected WD-14 issue: {rep_w_bad}")
+
+            good_wspec_150 = {
+                "cast": [{"name": "Nhim", "shirt_id": 82391534754595, "face_system": "LiveFaceRig_v3"}],
+                "places": [
+                    {"id": "bakery_interior", "is_interior": True, "mood": "warm_interior", "bloom_threshold": 2.2, "creator_store_scripts_stripped": True, "connects_adjacent_space": True, "lit_adjacent_space": True},
+                    {"id": "street", "is_interior": False, "mood": "day", "bloom_threshold": 2.2, "creator_store_scripts_stripped": True},
+                ],
+                "interactive_set_pieces": [{"id": "BakeryAwningGear", "rigged_state_api": True}],
+            }
+            (ep / "world_spec.json").write_text(json.dumps(good_wspec_150, indent=2), encoding="utf-8")
+            rc_w_ok, rep_w_ok = run_cli(ep, "ci", "world")
+            self.assertEqual(rc_w_ok, 0, json.dumps(rep_w_ok))
+
+            # (d) SH-15 camera monotony guard RED -> GREEN
+            (ep / "qa" / "shots_contact.jpg").write_bytes(b"\xff\xd8\xff" + b"c" * 800)
+            (ep / "words.json").write_text(json.dumps({"words": [{"w": "end", "s": 44.0, "e": 44.8}]}), encoding="utf-8")
+            mono_shots = []
+            for idx in range(30):
+                is_c = idx >= 24  # 20% close-ups at the end, leaving 0..23 as a monotonous medium/push_in/4.2 run!
+                mono_shots.append({
+                    "id": f"S{idx + 1:02d}",
+                    "t0": idx * 1.5, "t1": (idx + 1) * 1.5,
+                    "place_id": "bakery_interior",
+                    "size": "close" if is_c else "medium",
+                    "fov": 38.0 if is_c else 58.0,
+                    "cam_height_studs": 4.2,
+                    "cam_move": "push_in",
+                    "cam_pos_start": [idx * 2.5, 4.2, 8.0],
+                    "cam_pos_end": [idx * 2.5, 4.2, 6.8],
+                    "look_at_start": [idx * 2.5, 3.9, 0.0],
+                    "look_at_end": [idx * 2.5, 3.9, 0.0],
+                    "actors": [{"name": "Nhim", "pos": [0, 0, 0]}] + ([{"name": "Baker", "pos": [4.0, 0, 0]}] if idx % 2 == 0 else []),
+                })
+            (ep / "shots.json").write_text(json.dumps({"roll_90_deg": True, "shots": mono_shots}, indent=2), encoding="utf-8")
+            rc_s_bad, rep_s_bad = run_cli(ep, "ci", "shots")
+            self.assertNotEqual(rc_s_bad, 0)
+            sh15_issues = [i for i in rep_s_bad["data"]["issues"] if i["code"] == "SH-15"]
+            self.assertTrue(any("Monotonous camera run" in i["message"] for i in sh15_issues), f"Got SH-15: {sh15_issues}")
+
+            # Fix monotony by varying framing sizes & cinema moves across beats
+            moves = ["catmull_glide", "push_in", "orbit", "crash_zoom", "dolly_zoom"]
+            for idx, sh in enumerate(mono_shots):
+                if idx % 4 == 1:
+                    sh["size"] = "close"
+                    sh["fov"] = 38.0
+                elif idx % 4 == 3:
+                    sh["size"] = "wide"
+                    sh["fov"] = 62.0
+                    sh["cam_height_studs"] = 7.0
+                    sh["cam_pos_start"] = [idx * 2.5, 7.0, 14.0]
+                    sh["cam_pos_end"] = [idx * 2.5 + 1.0, 7.0, 14.0]
+                else:
+                    sh["size"] = "medium"
+                    sh["fov"] = 58.0
+                sh["cam_move"] = moves[idx % len(moves)]
+                if sh["cam_move"] == "orbit":
+                    sh["cam_pos_end"] = [idx * 2.5 + 2.0, sh["cam_height_studs"], 7.5]
+            (ep / "shots.json").write_text(json.dumps({"roll_90_deg": True, "shots": mono_shots}, indent=2), encoding="utf-8")
+            rc_s_ok, rep_s_ok = run_cli(ep, "ci", "shots")
+            self.assertEqual(rc_s_ok, 0, json.dumps(rep_s_ok))
+
+    def test_07_v200_cinema_combat_and_r15_engine(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ep = Path(td) / "ep_v200_checks"
+            subprocess.run([sys.executable, str(NEW_EP), str(ep), "--track", "sprint", "--lang", "vi"], check=True, capture_output=True)
+
+            req_files = (
+                "engine/roblox/Camera90DegDirector.client.luau",
+                "engine/roblox/ActionPoseEngine.luau",
+                "engine/roblox/RigAndFaceKit.luau",
+                "engine/roblox/GneefFutureLighting.luau",
+                "engine/roblox/CombatVFXKit.luau",
+            )
+            for rel in req_files:
+                self.assertTrue((ROOT / rel).is_file(), f"Missing plugin {rel}")
+                self.assertTrue((ep / rel).is_file(), f"Missing scaffolded {rel}")
+
+            cam_src = (ep / "engine/roblox/Camera90DegDirector.client.luau").read_text(encoding="utf-8")
+            for tok in (
+                "LENS_FOV_90",
+                "lensToFov90",
+                "evalWarpedActionTime",
+                "worldTimeOffset",
+                "targetActors",
+                "evalArcLengthSpline",
+                "evalTrauma6D",
+                "HANDHELD_PROFILES",
+                "evalMocapHandheld",
+                "dofNear",
+                "NearIntensity",
+                "evalImpactFrames",
+            ):
+                self.assertIn(tok, cam_src, f"Camera90DegDirector v2.0 missing {tok}")
+
+            rig_src = (ep / "engine/roblox/RigAndFaceKit.luau").read_text(encoding="utf-8")
+            for tok in (
+                "BodyTypeScale",
+                "attachJointBridgeCaps",
+                "layeredClothingIds",
+                "seamlessJointCaps",
+                "SharpFaceCard",
+                "FaceCards",
+            ):
+                self.assertIn(tok, rig_src, f"RigAndFaceKit v2.0 missing {tok}")
+
+            pose_src = (ep / "engine/roblox/ActionPoseEngine.luau").read_text(encoding="utf-8")
+            for tok in (
+                "registerClip",
+                "scrubTrack",
+                "attachWeaponMotor",
+                "createSecondOrder",
+                "evalCombatClocks",
+                "evalBallisticArc",
+                "solveTwoBoneIK",
+                "stepFps",
+                "Transform",
+                "sword_ready",
+                "sword_slash_horiz",
+                "sword_deflect_recoil",
+                "gauntlet_punch",
+                "gut_punch_fold",
+                "wall_slam_back",
+                "chasm_dive",
+            ):
+                self.assertIn(tok, pose_src, f"ActionPoseEngine v2.0 missing {tok}")
+
+            light_src = (ep / "engine/roblox/GneefFutureLighting.luau").read_text(encoding="utf-8")
+            for tok in (
+                "abyss_pitch_black",
+                "lerpColorOklab",
+                "evalLightingTimeline",
+                "triggerImpactFlash",
+                "addCrossedLightShaft",
+                "nearIntensity",
+            ):
+                self.assertIn(tok, light_src, f"GneefFutureLighting v2.0 missing {tok}")
+
+            vfx_src = (ep / "engine/roblox/CombatVFXKit.luau").read_text(encoding="utf-8")
+            for tok in (
+                "createSlashArc",
+                "evalSlashArc",
+                "createLightningArc",
+                "evalLightningArc",
+                "createSlimeDeflectSheen",
+                "evalSlimeDeflect",
+                "createWallImpactCrater",
+                "evalWallImpact",
+                "createRadialSpeedlines",
+                "evalRadialSpeedlines",
+            ):
+                self.assertIn(tok, vfx_src, f"CombatVFXKit v2.0 missing {tok}")
 
 
 if __name__ == "__main__":

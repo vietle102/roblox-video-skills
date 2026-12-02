@@ -27,7 +27,7 @@
   },
   "composition": {
     "multi_actor_shot_ratio": [0.35, 0.75],
-    "closeup_shot_ratio": [0.07, 0.25],
+    "closeup_shot_ratio": [0.12, 0.45],
     "same_place_cut_ratio_min": 0.45,
     "camera_moving_ratio_min": 0.80,
     "min_actor_spacing_studs": 3.5,

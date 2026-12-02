@@ -16,10 +16,13 @@ Read `standards/script_dna_db.json`, `standards/pacing.json`, and `standards/voi
 
 ### Sweet-Spot `tts_blocks` & `[tags]` Authoring Rules (`SC-11`, `VO-07`)
 - **Block corridor (`SC-11`):** Segment spoken lines into `"tts_blocks"` (`B01`, `B02`...) where each block is **`75–240` characters (`1–2` sentences)** (`4–12` blocks for `sprint`, `8–24` blocks for `flagship`; last tail block `>= 40` chars). Never dump the whole episode into 1 giant block and never chop into 30 tiny fragments.
-- **Tag hygiene at `G2` (`VO-07`):**
-  - `"tts_model": "eleven_v3"` or `"eleven_v4"`: attach at most **1–2 short ASCII English vocal tags** (`[matter-of-fact]`, `[deadpan]`, `[curious]`, `[tense]`, `[ominous]`, `[whispers]`, `[sighs]`, `[amused]`). **NEVER** use Vietnamese tags (`[thì thầm]`), physical body/camera tags (`[grinning]`, `[standing]`), or combine `[speaking quickly]`/`[fast]` with `[whispers]`/`[sighs]`/`[yawns]`/`[laughs]`.
+- **Tag hygiene at `G2` (`VO-07`) — Verified Against `creative_get_model_guide` (`0` Credits):**
+  - `"tts_model": "eleven_v3"` or `"eleven_v4"`: check `creative_get_model_guide("<model_id>")` BEFORE authoring! Use at most **1–2 plain unhyphenated lowercase ASCII English words** (`[happy]`, `[serious]`, `[curious]`, `[nervous]`, `[sarcastic]`, `[surprised]`, `[excited]`, `[dramatically]`, `[cautiously]`), or **omit tags (`0` tags)** where natural neutral narration works best (tags hold until the next tag — only add a tag when delivery truly shifts!).
+  - **NEVER use hyphenated tags** (`[matter-of-fact]`, `[high-pitched]`) — `eleven_v4`/`v3` explicitly mandates *"Plain words, no hyphens"*.
+  - **STRICT NO-WHISPER NARRATION RULE:** **NEVER** use `[softly]`, `[whispers]`, or `[whispering]` on narration or slightly sad beats (`[softly]` causes Vietnamese voices like `Ngoc Cuong` to drop into breathy whisper and lose clarity). Reserve `[whispers]` strictly for whispered character dialogue inside quotation marks (`“...”`), and use **`[serious]`** (chest-voice, crisp articulation, gently lowered pitch) or `0` tags for clear grounded narration! Also avoid `[tired]`/`[sighs]`/`[ominous]` unless the user explicitly asks for a heavy/gloomy mood.
+  - **NEVER** use Vietnamese tags (`[thì thầm]`), physical body/camera tags (`[grinning]`, `[standing]`), or combine `[speaking quickly]`/`[fast]` with `[whispers]`/`[sighs]`/`[yawns]`/`[laughs]`.
   - `"tts_model": "eleven_multilingual_v2"`: **zero `[tags]`** (shape rhythm with `,`, `...`, and smooth clause connectors).
-  - Spell numbers out in `tts_text` (`"ba mươi phân"`, `"một mét tư"`) while keeping digits (`"30cm"`, `"1m4"`) in `lines[].text` for captions.
+  - Spell numbers out in `tts_text` (`"mười lăm"`, `"bảy phân"`, `"mười một nhát"`, `"ba mươi phân"`) while keeping digits (`"15"`, `"7 phân"`, `"11 nhát"`, `"30cm"`) in `lines[].text` for captions so ElevenLabs Vietnamese never slips into English numerals.
 
 ### Required `script.json` Structure
 ```json
@@ -50,7 +53,7 @@ Read `standards/script_dna_db.json`, `standards/pacing.json`, and `standards/voi
       "id": "B01",
       "speaker": "narrator",
       "line_ids": [1, 2],
-      "tts_text": "[matter-of-fact] Ở thị trấn này, mỗi lời nói dối làm bạn cao vọt thêm ba mươi phân ngay tại chỗ. Chỉ một câu bịa nhỏ trong lớp học thôi là đầu bạn đụng thẳng lên quạt trần."
+      "tts_text": "[happy] Ở thị trấn này, mỗi lời nói dối làm bạn cao vọt thêm ba mươi phân ngay tại chỗ. [serious] Chỉ một câu bịa nhỏ trong lớp học thôi là đầu bạn đụng thẳng lên quạt trần."
     }
   ]
 }
@@ -61,7 +64,7 @@ Read `standards/script_dna_db.json`, `standards/pacing.json`, and `standards/voi
 python scripts/elevenlabs_tts.py --mode preview --script script.json
 python scripts/rv_cli.py ci script --json
 ```
-Show `qa/tts_preview.md` (every block, its exact `[tags]`, the 1-sentence sample to audition at `G3`, and total char estimate) to the user and record verbatim `user_quote` in `gates/G2.review.md` BEFORE passing `G2`.
+Show `qa/tts_preview.md` (every block, its exact `[tags]`, the `B01` audition sample, and total char estimate) to the user and **wait for explicit user confirmation** of `qa/tts_preview.md` BEFORE passing `G2` or calling ElevenLabs TTS (never assume picking a voice name authorizes spending credits!). Record verbatim `user_quote` in `gates/G2.review.md`.
 
 ### Hard Script Lint Codes (`SC-01..SC-11`, `VO-07`)
 - `SC-01` & `SC-02`: `brief.md` / `script.json` present with required sections.

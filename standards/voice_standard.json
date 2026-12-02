@@ -8,6 +8,9 @@
     "require_tts_blocks": true,
     "require_preview_before_g2_pass": true,
     "require_one_sentence_sample_approval": true,
+    "require_block_by_block_user_review": true,
+    "mcp_generations_count": 1,
+    "render_per_block_speed_preview": true,
     "forbid_single_shot_full_episode": true,
     "block_chars_min": 75,
     "tail_block_chars_min": 40,
@@ -24,11 +27,15 @@
     "tag_capable_models": ["eleven_v3", "eleven_v4"],
     "zero_tag_models": ["eleven_multilingual_v2", "eleven_turbo_v2_5", "eleven_flash_v2_5"],
     "max_tags_per_line": 2,
+    "forbid_hyphenated_tags": true,
+    "whisper_tags_dialogue_only": true,
+    "narration_banned_whisper_tags": ["softly", "whispers", "whispering"],
     "allowed_vocal_tags": [
-      "matter-of-fact", "curious", "playful", "serious", "tense",
-      "ominous", "warm", "deadpan", "whispers", "whispering",
-      "sheepish", "amused", "proud", "excited", "urgent",
-      "sighs", "chuckles", "laughs softly", "yawns", "pause"
+      "happy", "curious", "playful", "serious", "tense",
+      "ominous", "warm", "warmly", "deadpan", "whispers", "whispering",
+      "amused", "proud", "excited", "urgent", "nervous",
+      "sarcastic", "surprised", "dramatically", "cautiously",
+      "chuckles", "laughs softly", "pause"
     ],
     "forbid_speed_tag_with": ["whispers", "whispering", "yawns", "sighs", "laughs", "chuckles"],
     "banned_stage_tags": ["standing", "walking", "running", "grinning", "smiling", "pointing", "looking", "nodding"]
