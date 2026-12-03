@@ -1,5 +1,16 @@
 # Changelog
 
+## `v2.2.0` (2026-12-03)
+- **Unified 3D Cinematography & Shot Direction Playbook (`skills/roblox-video/references/cinematography-director.md`):**
+  - Synthesized the highest-signal, zero-bloat filmmaking rules from `AustinZ21/cinematic-skills` (`shot-director`, MIT), `smixs/visual-skills` (`dramaturgy.md`, CC BY 4.0), `wuwangzhang1216/DirectorSKILL` (`blocking-and-staging.md`), and `arjun988/blender-skills` (`camera-cinematography`, MIT) and mapped every rule 1-to-1 onto Roblox 9:16 3D production.
+  - Includes **Walter Murch Rule of Six**, **Fincher Motivated Camera**, **Three-Jobs Rule**, **Spielberg Spatial Clarity**, **Situation & Emotion -> Exact Roblox Camera Recipe Cheat Sheet**, **9 Look-Alike Camera Pairs** (Pan vs Truck, Tilt vs Pedestal, Zoom vs Dolly, Long Take vs Slow Motion, etc.), **Blocking Power Geometry**, and a **Pre-Capture Sequence Failure Checklist**.
+- **Camera Engine `v2.1.0` (`engine/roblox/Camera90DegDirector.client.luau`):**
+  - Expanded `frameShot` from 7 -> **11 framing archetypes**, adding `combat_one_shot` (breathing `11.5–13.5` stud wide-medium 1-take action shot), `impact_lens_rush` (wall-mounted receiver camera anchored `0.95` studs off `wallPos` so knocked-back actors fly straight into the lens), `ground_skim` (`1.15` studs off floor looking `+10..15°` upward), and `body_mount_preset`.
+  - Added effortless `lateralDriftStuds` (gentle sideways parallax drift on any 1-take shot), `moveMode = "lateral_truck"` & `"pedestal"`, rigid `attachToPart` / `attachOffset` body/weapon/vehicle mounts (`"Actor.PartName"`), and `fovWarpPeakDeg` / `fovWarpT` Sakuga dash/impact FOV stretch pulse (100% backwards-compatible).
+- **Real `KeyframeSequence` Sourcing & Flexible Dài–Ngắn Pacing (`standards/pacing.json`, `g4`, `g5`, `SKILL.md`):**
+  - Added 3 legal real-animation sourcing paths (`search_asset`/`insert_asset` free Creator Store `AnimSaves`, Roblox Studio MCP `generate_animation` + `generate_mesh`/`generate_scene`/`generate_texture`, and Adobe Mixamo `.fbx` mocap).
+  - Relaxed `standards/pacing.json` (`shot_median_sec: [0.80, 6.00]`, `shot_max_sec: 18.00`, `min_shots: 12` sprint / `24` flagship) so continuous 1-take action shots breathe naturally without forced `1.7s` mechanical cutting.
+
 ## `v2.1.0` (2026-12-03)
 - **Picture-First Action Pipeline (`--mode picture-first` default in `tools/new_episode.py`; legacy `--mode voice-first` 100% preserved):**
   - Gate order `G1 Brief -> G2 World/Cast -> G3 Full-Speed Animation & Capture (Blind Review) -> G4 Picture-Fitted Script & [tags] -> G5 Credit-Safe ElevenLabs Voice -> G6 Audio/Captions -> G7 Final Master`.

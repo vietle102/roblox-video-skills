@@ -1,9 +1,9 @@
 ---
 name: roblox-video
-description: Use when creating, resuming, or auditing any 9:16 Roblox Studio story-video episode ("In This Town..." or "O Thi Tran Nay...") end-to-end with a single command — orchestrates the v2.1.0 Picture-First Action 7-gate pipeline (and legacy Voice-First mode), full-speed Seamless R15 combat & VisualHead zero-chin-crease, Action-Driven Dai-Ngan & Multi-Angle cuts, Pure-Action no-VO beats, credit-safe ElevenLabs [tags] preview & 1-sentence sample approval (H7, SC-11, VO-08), @Gneef Future lighting, 90-degree 60fps capture, and rv_cli.py anti-bypass QA.
+description: Use when creating, resuming, or auditing any 9:16 Roblox Studio story-video episode ("In This Town..." or "O Thi Tran Nay...") end-to-end with a single command — orchestrates the v2.2.0 Picture-First Action 7-gate pipeline (and legacy Voice-First mode), 3D Cinematography Director playbook & 11-archetype Camera90DegDirector (combat_one_shot + lateralDriftStuds, impact_lens_rush, ground_skim, attachToPart), real KeyframeSequence sourcing, flexible 0.8-18s Dai-Ngan pacing, credit-safe ElevenLabs [tags] & 1-sentence sample approval (H7, SC-11, VO-08), @Gneef Future lighting, 90-degree 60fps capture, and rv_cli.py anti-bypass QA.
 ---
 
-# `/roblox-video` · All-in-One 7-Gate Roblox Story-Video Production Suite (`v2.1.0`)
+# `/roblox-video` · All-in-One 7-Gate Roblox Story-Video Production Suite (`v2.2.0`)
 
 One single skill drives the entire episode from blank folder to finished `1080x1920` `60 FPS` MP4. When invoked, automatically detect whether to **scaffold a new episode** (defaulting to **`--mode picture-first`**) or **resume at the next unfinished gate**.
 
@@ -49,7 +49,7 @@ Load ONLY the reference file for the gate you are currently executing:
 | :--- | :--- | :--- | :--- | :--- |
 | **`G1` / `G1`** | Premise, 5-Knot Spine & Pure-Action Beats (`brief.md`) | `references/g1-g2-script-and-blocks.md` | `rv_cli.py ci brief` (`SC-01`, `SC-02`, `SC-09`) | User `user_quote` in `gates/G1.review.md` (`LG-11`) |
 | **`G2` / `G4`** | Studio World, Seamless R15 (`VisualHead`), `CombatVFXKit` & `@Gneef` `Future` | `references/g4-world-cast-and-lighting.md` | `rv_cli.py ci world` (`WD-01..WD-14`) | `read_file` cast + set sheets (`H6`) + `user_quote` |
-| **`G3` / `G5`** | Full-Speed Direction, Dài–Ngắn Cuts, `0.00s` VFX Sync & `90°` `60 FPS` (`<= 10` drops) | `references/g5-direction-and-90deg-capture.md` | `rv_cli.py ci shots` (`SH-01..SH-16`) | Dense 72-frame + `10 FPS` arc strips + Blind 9-Check Reviewer (`LG-08`, `LG-09`, `H6`) |
+| **`G3` / `G5`** | Full-Speed Direction, 3D Cinematography (`cinematography-director.md`), Dài–Ngắn Cuts & `90°` `60 FPS` (`<= 10` drops) | `references/g5-direction-and-90deg-capture.md` + `references/cinematography-director.md` | `rv_cli.py ci shots` (`SH-01..SH-16`) | Dense 72-frame + `10 FPS` arc strips + Blind 9-Check Reviewer (`LG-08`, `LG-09`, `H6`) |
 | **`G4` / `G2`** | Picture-Fitted `script.json`, `pure_action_gaps`, `tts_blocks` & `[tags]` | `references/g1-g2-script-and-blocks.md` | `rv_cli.py ci script` (`SC-01..SC-11`, `VO-07`) | `0`-credit `qa/tts_preview.md` + `user_quote` (`LG-11`) |
 | **`G5` / `G3`** | `1`-Take Sample -> Block-by-Block `x1.15` Voice Review | `references/g3-elevenlabs-playbook.md` | `rv_cli.py ci voice` (`VO-01..VO-08`) | `gates/G3.sample.json` (`H7`), `qa/blocks_x115/B*_x115.mp3` & `user_quote` |
 | **`G6` / `G6`** | Layered SFX, Underscore, Ducking & Yellow ASS Captions | `references/g6-g7-audio-captions-delivery.md` | `rv_cli.py ci audio` (`AU-01..AU-05`) | `-14 LUFS`, `<= -1.0 dBTP`, `<= 3` words/card |

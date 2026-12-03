@@ -1,8 +1,9 @@
 --!strict
--- Camera90DegDirector.client.luau (v2.0.0 — Cinema Camera Engine: 90° Roll, Calibrated 35mm Lenses,
+-- Camera90DegDirector.client.luau (v2.1.0 — Cinema Camera Engine: 90° Roll, Calibrated 35mm Lenses,
 --   Dual-Clock Hitstop/Double-Impact Overlap, Pre-Roll Composable Camera Stack, Arc-Length Centripetal
 --   Catmull-Rom, Portrait TargetGroup Framing, Stateless Trauma² 6D Perlin Shake, Mocap Handheld Profiles,
---   Near/Far Rack-Focus DOF & 3-Frame Sakuga Impact Frame Sequencer)
+--   Near/Far Rack-Focus DOF, 3-Frame Sakuga Impact Frame Sequencer, 11 Framing Archetypes incl.
+--   combat_one_shot / impact_lens_rush / ground_skim, Lateral Parallax Drift, Pedestal & attachToPart Mounts)
 -- Place in StarterPlayerScripts.
 -- Features:
 --   1. Native 90° camera roll applied strictly as the FINAL post-multiply layer:
@@ -58,7 +59,14 @@ export type CameraKeyframe = {
 	lensMm: number?,         -- optional 35mm cinema focal length (takes precedence over `fov` via lensToFov90)
 	dutchDeg: number?,       -- e.g. ±4..8° on tension shots; 0 default
 	cut: boolean?,           -- true = hard cut at t; false = smooth interpolated transition
-	moveMode: string?,       -- "catmull_glide" | "push_in" | "pull_back" | "orbit" | "whip_pan" | "crash_zoom" | "snap_in" | "dolly_zoom" | "ease_out_cubic" | "static"
+	moveMode: string?,       -- "catmull_glide" | "lateral_truck" | "pedestal" | "push_in" | "pull_back" | "orbit" | "whip_pan" | "crash_zoom" | "snap_in" | "dolly_zoom" | "ease_out_cubic" | "static"
+	lateralDriftStuds: number?, -- optional gentle sideways parallax drift in studs along upright camera Right (+ right, - left) across k1->k2
+	attachToPart: string?,   -- optional rigid body/weapon/vehicle mount ("ActorName.PartName" or workspace part name)
+	attachOffset: CFrame?,   -- local CFrame offset on attachToPart (e.g. CFrame.new(0, 0.4, -3.5) for SnorriCam)
+	attachLookOffset: Vector3?, -- optional local point on attachToPart to aim at when mounted
+	fovWarpPeakDeg: number?, -- optional Sakuga momentary FOV stretch/punch peak in degrees (e.g. +12 on dash/impact)
+	fovWarpT: number?,       -- episode time when fovWarp peaks
+	fovWarpDur: number?,     -- duration of fovWarp pulse in seconds (default 0.32)
 	shakeAmp: number?,       -- legacy continuous micro-tremor amplitude in studs
 	impactT: number?,        -- legacy world/episode time when impact impulse triggers
 	impactAmp: number?,      -- legacy peak impulse displacement in studs
@@ -319,11 +327,14 @@ local function attachRolledHeadTag(head: BasePart, text: string, textColor: Colo
 	return bb
 end
 
--- 7. Reusable 7-Archetype Cinema Framing Calculator
+-- 7. Reusable 11-Archetype Cinema Framing Calculator
 -- Computes grounded, rule-of-thirds camera `{ pos, lookAt, fov, dutchDeg }` relative to any subject CFrame/position.
 -- Supports optional `lensMm` (taking precedence over preset default or `fov` via calibrated 90° `lensToFov90`).
+-- Archetypes: eye_close, ots, low_hero, high_vulnerable, two_shot_side, tracking_lead, wide_establish,
+--             combat_one_shot, impact_lens_rush, ground_skim, body_mount_preset
 local function frameShot(preset: string, subjectPos: Vector3, subjectForward: Vector3?, opts: {
 	secondaryPos: Vector3?,
+	wallPos: Vector3?,
 	dist: number?,
 	side: number?, -- +1 right, -1 left
 	eyeHeight: number?,
@@ -392,6 +403,39 @@ local function frameShot(preset: string, subjectPos: Vector3, subjectForward: Ve
 		local d = o.dist or 6.8
 		local camPos = headPos + fwd * d + right * (side * d * 0.42) + Vector3.new(0, -0.25, 0)
 		return { pos = camPos, lookAt = headPos + fwd * 0.6 + Vector3.new(0, -0.35, 0), fov = resolvePresetFov(56), dutchDeg = o.dutchDeg or 0 }
+
+	elseif p == "combat_one_shot" then
+		-- Breathing wide-medium 1-take action shot (11.5–13.5 studs back, both fighters + full weapon arcs readable; pair with lateralDriftStuds)
+		local target = o.secondaryPos or (subjectPos + fwd * 4.5)
+		local mid = (subjectPos + target) * 0.5
+		local axis = Vector3.new(target.X - subjectPos.X, 0, target.Z - subjectPos.Z)
+		local perp = if axis.Magnitude > 1e-3 then Vector3.new(-axis.Z, 0, axis.X).Unit else fwd
+		local d = o.dist or 12.2
+		local camPos = Vector3.new(mid.X, mid.Y + eyeY + 0.45, mid.Z) + perp * (side * d)
+		return { pos = camPos, lookAt = Vector3.new(mid.X, mid.Y + 3.4, mid.Z), fov = resolvePresetFov(52), dutchDeg = o.dutchDeg or 0 }
+
+	elseif p == "impact_lens_rush" then
+		-- Wall-mounted receiver impact camera: anchored just off wallPos/secondaryPos looking back along the launch vector so the struck actor flies straight toward the lens!
+		local wall = o.wallPos or o.secondaryPos or (subjectPos - fwd * 9.0)
+		local toAttacker = Vector3.new(subjectPos.X - wall.X, 0, subjectPos.Z - wall.Z)
+		local dir = if toAttacker.Magnitude > 1e-3 then toAttacker.Unit else fwd
+		local rDir = Vector3.new(-dir.Z, 0, dir.X)
+		local standOff = o.dist or 0.95
+		local camPos = Vector3.new(wall.X, wall.Y + 3.35, wall.Z) + dir * standOff + rDir * (side * 1.15)
+		local lookPos = Vector3.new(subjectPos.X, subjectPos.Y + 3.45, subjectPos.Z)
+		return { pos = camPos, lookAt = lookPos, fov = resolvePresetFov(58), dutchDeg = o.dutchDeg or (side * 3.5) }
+
+	elseif p == "ground_skim" then
+		-- Low ground-skimming speed/scale angle (1.15 studs above floor looking slightly upward +10..15°)
+		local d = o.dist or 7.4
+		local camPos = Vector3.new(subjectPos.X, subjectPos.Y + 1.15, subjectPos.Z) + fwd * d + right * (side * d * 0.30)
+		return { pos = camPos, lookAt = Vector3.new(subjectPos.X, subjectPos.Y + 3.35, subjectPos.Z), fov = resolvePresetFov(54), dutchDeg = o.dutchDeg or 0 }
+
+	elseif p == "body_mount_preset" then
+		-- Tight SnorriCam / chest-rigged framing locked directly in front of the actor's face
+		local d = o.dist or 3.1
+		local camPos = headPos + fwd * d + right * (side * 0.35) + Vector3.new(0, -0.20, 0)
+		return { pos = camPos, lookAt = headPos + Vector3.new(0, -0.10, 0), fov = resolvePresetFov(46), dutchDeg = o.dutchDeg or (side * 2.5) }
 
 	else -- "wide_establish"
 		-- Clean wide establishing geography shot (>= 13 studs back so pitch stays shallow!)
@@ -655,10 +699,43 @@ local function findActorRootCF(actorName: string?): CFrame?
 	return found:GetPivot()
 end
 
+local function findNamedPartCF(partSpec: string?): CFrame?
+	if not partSpec or partSpec == "" then return nil end
+	local dot = string.find(partSpec, ".", 1, true)
+	if dot then
+		local actorName = string.sub(partSpec, 1, dot - 1)
+		local partName = string.sub(partSpec, dot + 1)
+		local model = findActorModel(actorName)
+		if model then
+			local part = model:FindFirstChild(partName, true)
+			if part and part:IsA("BasePart") then
+				return part.CFrame
+			end
+		end
+	end
+	local found = workspace:FindFirstChild(partSpec, true)
+	if found and found:IsA("BasePart") then
+		return found.CFrame
+	end
+	return nil
+end
+
 local function resolveKeyPosAndLook(k: CameraKeyframe): (Vector3, Vector3)
 	local pos = k.pos
 	local look = k.lookAt
-	if k.followActor then
+	if k.attachToPart then
+		local partCF = findNamedPartCF(k.attachToPart)
+		if partCF then
+			local offCF = k.attachOffset or CFrame.new(0, 0.35, -3.2)
+			local camCF = partCF * offCF
+			pos = camCF.Position
+			if k.attachLookOffset then
+				look = partCF:PointToWorldSpace(k.attachLookOffset)
+			elseif not k.lookAtActor then
+				look = partCF.Position
+			end
+		end
+	elseif k.followActor then
 		local cf = findActorRootCF(k.followActor)
 		if cf then
 			local off = k.followOffset or Vector3.new(0, 1.5, -5.0)
@@ -673,6 +750,28 @@ local function resolveKeyPosAndLook(k: CameraKeyframe): (Vector3, Vector3)
 		end
 	end
 	return pos, look
+end
+
+local function evalFovWarp(k: CameraKeyframe, evalT: number): number
+	local peak = k.fovWarpPeakDeg
+	if not peak or math.abs(peak) <= 1e-3 then
+		return 0
+	end
+	local tPeak = k.fovWarpT or k.t
+	local dur = math.max(0.06, k.fovWarpDur or 0.32)
+	local dt = evalT - tPeak
+	if dt < -dur * 0.25 or dt > dur then
+		return 0
+	end
+	if dt < 0 then
+		-- Fast ramp-up into peak (25% of dur)
+		local ramp = 1 + dt / (dur * 0.25)
+		return peak * (ramp * ramp)
+	else
+		-- Smooth ease-out settle back to base lens FOV
+		local rem = 1 - (dt / dur)
+		return peak * (rem * rem * (3 - 2 * rem))
+	end
 end
 
 local function resolveKeyFov(k: CameraKeyframe): number
@@ -1107,7 +1206,8 @@ local function evalCamera90(
 		local impulses = mergeImpulses(o.impulses, k.impulses)
 		local shakenCF, fovPunch = evalTrauma6D(uprightCF, filmT, impulses, seed)
 		local roll = (roll90 and 90 or 0) + (k.dutchDeg or 0)
-		local finalFov = math.clamp(baseFov + fovPunch, 6, 110)
+		local fovWarp = evalFovWarp(k, filmT)
+		local finalFov = math.clamp(baseFov + fovPunch + fovWarp, 6, 110)
 		return shakenCF * CFrame.Angles(0, 0, math.rad(roll)), finalFov, l, k.dofBlur or 0, k.dofFocusDist, k.dofNear or 0
 	end
 
@@ -1151,6 +1251,15 @@ local function evalCamera90(
 	local lookPos = l1:Lerp(l2, u)
 	if mode == "orbit" then
 		pos = orbitLerp(p1, p2, l1, l2, u)
+	elseif mode == "pedestal" then
+		-- Pure vertical lift/descent keeping horizontal lens direction level (Tilt vs Pedestal distinction)
+		local dy = (p2.Y - p1.Y) * u
+		pos = Vector3.new(p1.X, p1.Y + dy, p1.Z)
+		lookPos = Vector3.new(l1.X, l1.Y + dy, l1.Z)
+	elseif mode == "lateral_truck" then
+		-- Parallel sideways parallax truck keeping constant camera height & clean horizon
+		pos = p1:Lerp(p2, u)
+		lookPos = l1:Lerp(l2, u)
 	elseif mode == "dolly_zoom" then
 		-- Vertigo effect: counter-shifts distance proportionally to 1/tan(fov/2) so subject stays framed while background warps!
 		local d1 = math.max(1.0, (p1 - l1).Magnitude)
@@ -1178,6 +1287,20 @@ local function evalCamera90(
 		pos = evalArcLengthSpline({ p0, p1, p2, p3 }, u, { startIdx = 2, endIdx = 3, samplesPerSeg = 24 })
 	else
 		pos = p1:Lerp(p2, u)
+	end
+
+	-- Optional effortless gentle sideways lateral drift along camera upright Right (+ right, - left)
+	local driftStuds = k1.lateralDriftStuds
+	if driftStuds and math.abs(driftStuds) > 1e-4 then
+		local fwdHoriz = Vector3.new(lookPos.X - pos.X, 0, lookPos.Z - pos.Z)
+		if fwdHoriz.Magnitude > 1e-4 then
+			local rightHoriz = Vector3.new(-fwdHoriz.Z, 0, fwdHoriz.X).Unit
+			local driftVec = rightHoriz * (driftStuds * (u - 0.5))
+			pos += driftVec
+			if mode == "lateral_truck" then
+				lookPos += driftVec * 0.65
+			end
+		end
 	end
 
 	-- Portrait-corrected TargetGroup framing (overrides/adapts framing cleanly while preserving vantage & wall occlusion)
@@ -1294,7 +1417,8 @@ local function evalCamera90(
 	end
 
 	-- SINGLE FINAL 90° PORTRAIT ROLL (guarantees pitch/yaw/recoil axes are NEVER swapped!)
-	local finalFov = math.clamp(baseFov + fovPunch, 6, 110)
+	local fovWarp = evalFovWarp(k1, filmT) + evalFovWarp(k2, filmT)
+	local finalFov = math.clamp(baseFov + fovPunch + fovWarp, 6, 110)
 	return shakenUprightCF * CFrame.Angles(0, 0, rollRad), finalFov, lookPos, dof, focusDist, dofNear
 end
 
@@ -1427,4 +1551,6 @@ return {
 	HANDHELD_PROFILES = HANDHELD_PROFILES,
 	evalMocapHandheld = evalMocapHandheld,
 	evalImpactFrames = evalImpactFrames,
+	-- v2.1.0 exports
+	evalFovWarp = evalFovWarp,
 }
