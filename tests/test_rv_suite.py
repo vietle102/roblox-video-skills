@@ -83,7 +83,7 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
             )
 
             ep = base / "ep_rbv"
-            subprocess.run([sys.executable, str(NEW_EP), str(ep), "--track", "sprint", "--lang", "vi"], check=True, capture_output=True)
+            subprocess.run([sys.executable, str(NEW_EP), str(ep), "--track", "sprint", "--lang", "vi", "--mode", "voice-first"], check=True, capture_output=True)
 
             # H1 & H2 (including blind_review tamper & G3.sample.json)
             self.assertEqual(run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "edit_file", "args": {"Path": str(ep / "standards" / "pacing.json")}}})["decision"], "deny")
@@ -114,7 +114,7 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
     def test_03_end_to_end_voice_first_7_gates_and_credit_guards(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             ep = Path(td) / "ep_full_tiếng_việt"
-            subprocess.run([sys.executable, str(NEW_EP), str(ep), "--track", "sprint", "--lang", "vi"], check=True, capture_output=True)
+            subprocess.run([sys.executable, str(NEW_EP), str(ep), "--track", "sprint", "--lang", "vi", "--mode", "voice-first"], check=True, capture_output=True)
             transcript = Path(td) / "transcript.jsonl"
             transcript.write_text("", encoding="utf-8")
 
@@ -764,6 +764,38 @@ class RobloxVideoSkillsSuiteTest(unittest.TestCase):
                 "evalRadialSpeedlines",
             ):
                 self.assertIn(tok, vfx_src, f"CombatVFXKit v2.0 missing {tok}")
+
+    def test_08_picture_first_action_pipeline_v21(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ep = Path(td) / "ep_picture_first"
+            # Default v2.1.0 mode MUST be picture_first!
+            subprocess.run([sys.executable, str(NEW_EP), str(ep), "--track", "sprint", "--lang", "vi"], check=True, capture_output=True)
+            meta = json.loads((ep / ".rbv_episode.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual(meta.get("pipeline_mode"), "picture_first")
+            self.assertEqual(meta.get("version"), "2.1.0")
+
+            # VisualHead zero-chin-crease must be present in RigAndFaceKit.luau
+            rig_src = (ep / "engine/roblox/RigAndFaceKit.luau").read_text(encoding="utf-8")
+            self.assertIn("VisualHead", rig_src)
+            self.assertIn("FaceControls", rig_src)
+
+            # H3 Picture-First Lock: world_spec.json blocked before G1, script.json blocked before G3!
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep / "world_spec.json")}}})["decision"], "deny")
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep / "script.json")}}})["decision"], "deny")
+
+            # After G1 passes, episode/ and world_spec.json are ALLOWED (0 ElevenLabs credits spent!) while script.json is STILL blocked until G3!
+            (ep / "gates" / "log.jsonl").write_text(json.dumps({"gate": "G1", "status": "pass"}) + "\n", encoding="utf-8")
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep / "world_spec.json")}}})["decision"], "allow")
+            self.assertEqual(run_guard({"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(ep / "script.json")}}})["decision"], "deny")
+
+            # H7 Credit Guard still blocks ElevenLabs sample before G4 script approval!
+            d_samp = run_guard({"hookEventName": "PreToolUse", "cwd": str(ep), "toolCall": {"name": "run_command", "args": {"CommandLine": "python scripts/elevenlabs_tts.py --mode sample --voice-id v1"}}})
+            self.assertEqual(d_samp["decision"], "deny")
+
+            # Pacing v2.1.0 supports Dai-Ngan long combat shots (shot_max_sec == 8.0) & pure_action_gap_sec
+            pacing = json.loads((ep / "standards/pacing.json").read_text(encoding="utf-8-sig"))
+            self.assertGreaterEqual(pacing["tracks"]["sprint"]["shot_max_sec"], 8.0)
+            self.assertIn("pure_action_gap_sec", pacing["tracks"]["sprint"])
 
 
 if __name__ == "__main__":

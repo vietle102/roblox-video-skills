@@ -130,7 +130,32 @@ def _verify_sample_lock(ep_root: Path) -> bool:
         return False
 
 
-def _h3_gate_reason(rel: str, passed: set[str]) -> str | None:
+def _pipeline_mode(ep_root: Path) -> str:
+    meta_p = ep_root / ".rbv_episode.json"
+    if not meta_p.is_file():
+        return "voice_first"
+    try:
+        meta = json.loads(meta_p.read_text(encoding="utf-8-sig"))
+        raw = str(meta.get("pipeline_mode") or "voice_first").strip().lower().replace("-", "_")
+        return "picture_first" if raw == "picture_first" else "voice_first"
+    except Exception:
+        return "voice_first"
+
+
+def _h3_gate_reason(rel: str, passed: set[str], mode: str = "voice_first") -> str | None:
+    if mode == "picture_first":
+        if (rel.startswith("episode/") or rel == "world_spec.json") and "G1" not in passed:
+            return f"[RBV-GUARD H3] Picture-First Lock: Cannot edit '{rel}' before Gate G1 (brief) passes in gates/log.jsonl."
+        if rel == "shots.json" and "G2" not in passed:
+            return f"[RBV-GUARD H3] Picture-First Lock: Cannot edit '{rel}' before Gate G2 (world & cast) passes."
+        if rel == "script.json" and "G3" not in passed:
+            return f"[RBV-GUARD H3] Picture-First Lock: Cannot edit '{rel}' before Gate G3 (full-speed animation & capture) passes."
+        if rel in ("narration.wav", "words.json", "qa/voice_sample.mp3") and "G4" not in passed:
+            return f"[RBV-GUARD H3] Cannot write '{rel}' before Gate G4 (picture-fitted script + [tags] user approval) passes."
+        if rel in ("audio.json", "captions.ass", "mix.wav") and not ({"G3", "G5"} <= passed):
+            return f"[RBV-GUARD H3] Cannot edit '{rel}' before upstream gate(s) {sorted({'G3', 'G5'} - passed)} pass."
+        return None
+
     if rel == "script.json" and "G1" not in passed:
         return "[RBV-GUARD H3] Cannot edit 'script.json' before Gate G1 (brief) passes in gates/log.jsonl."
     if rel in ("narration.wav", "words.json", "qa/voice_sample.mp3") and "G2" not in passed:
@@ -280,7 +305,7 @@ def _check_write_or_edit(payload: dict) -> None:
         )
         return
 
-    h3_err = _h3_gate_reason(rel, _passed_gates(ep_root))
+    h3_err = _h3_gate_reason(rel, _passed_gates(ep_root), _pipeline_mode(ep_root))
     if h3_err:
         _deny(h3_err)
         return
@@ -367,20 +392,23 @@ def _check_run_command(payload: dict) -> None:
         return
 
     passed = _passed_gates(ep_root)
+    p_mode = _pipeline_mode(ep_root)
 
     # H3 on shell writes to out-of-order phase files
     h3_shell_targets = ("script.json", "narration.wav", "words.json", "world_spec.json", "shots.json", "audio.json", "captions.ass", "mix.wav")
     for rel_t in h3_shell_targets:
         if re.search(shell_write_verb_re + r"[^\r\n;&|]*" + re.escape(rel_t), cmd, re.I):
-            err = _h3_gate_reason(rel_t, passed)
+            err = _h3_gate_reason(rel_t, passed, p_mode)
             if err:
                 _deny(err)
                 return
-    if re.search(shell_write_verb_re + r"[^\r\n;&|]*episode[\\/]", cmd, re.I) and "G3" not in passed:
-        _deny("[RBV-GUARD H3] Voice-First Lock: Cannot write into 'episode/' via shell before Gate G3 passes.")
+    ep_req_gate = "G1" if p_mode == "picture_first" else "G3"
+    if re.search(shell_write_verb_re + r"[^\r\n;&|]*episode[\\/]", cmd, re.I) and ep_req_gate not in passed:
+        _deny(f"[RBV-GUARD H3] Cannot write into 'episode/' via shell before Gate {ep_req_gate} passes.")
         return
 
     # H7: Hardened ElevenLabs Credit-Protection Guard
+    script_gate = "G4" if p_mode == "picture_first" else "G2"
     if re.search(r"api\.elevenlabs\.io|\bcall_elevenlabs_block\b", cmd, re.I):
         _deny(
             "[RBV-GUARD H7] Direct calls to api.elevenlabs.io or call_elevenlabs_block outside 'scripts/elevenlabs_tts.py' CLI are forbidden "
@@ -400,10 +428,10 @@ def _check_run_command(payload: dict) -> None:
         for mode in modes:
             if mode == "preview":
                 continue
-            if "G2" not in passed:
+            if script_gate not in passed:
                 _deny(
-                    "[RBV-GUARD H7] Blocked ElevenLabs credit spend before Gate G2: present 'qa/tts_preview.md' "
-                    "(script blocks + [tags]) to the user and pass Gate G2 first."
+                    f"[RBV-GUARD H7] Blocked ElevenLabs credit spend before Gate {script_gate}: present 'qa/tts_preview.md' "
+                    f"(script blocks + [tags]) to the user and pass Gate {script_gate} first."
                 )
                 return
             if mode != "sample" and not _verify_sample_lock(ep_root):
@@ -422,7 +450,9 @@ def _check_run_command(payload: dict) -> None:
             _deny(f"[RBV-GUARD H5] Cannot run final upright delivery while upstream gate(s) {missing} are not PASS in gates/log.jsonl.")
             return
 
-    # H6: Visual inspection proof via transcriptPath before blind review submit or G4/G5/G7 pass
+    # H6: Visual inspection proof via transcriptPath before blind review submit or World/Shots/G7 pass
+    world_gate = "G2" if p_mode == "picture_first" else "G4"
+    shots_gate = "G3" if p_mode == "picture_first" else "G5"
     tp = payload.get("transcriptPath")
     if tp and Path(str(tp)).is_file():
         is_review_submit = bool(re.search(r"\brv_cli\.py\s+review\s+submit\b", cmd))
@@ -432,10 +462,10 @@ def _check_run_command(payload: dict) -> None:
             visual_req = ("shot review submission", ("qa/rehearsal/", "qa/shots_contact", "qa/strips/"))
         elif m_gate:
             gate_arg = (m_gate.group(1) or "").upper()
-            if gate_arg == "G4":
-                visual_req = ("Gate G4 pass", ("qa/world/",))
-            elif gate_arg == "G5":
-                visual_req = ("Gate G5 pass", ("qa/rehearsal/", "qa/shots_contact", "qa/strips/"))
+            if gate_arg == world_gate:
+                visual_req = (f"Gate {world_gate} pass", ("qa/world/",))
+            elif gate_arg == shots_gate:
+                visual_req = (f"Gate {shots_gate} pass", ("qa/rehearsal/", "qa/shots_contact", "qa/strips/"))
             elif gate_arg == "G7":
                 visual_req = ("Gate G7 pass", ("qa/final_check.jpg",))
 
@@ -448,7 +478,7 @@ def _check_run_command(payload: dict) -> None:
                     f"({', '.join(needles)}). Render and open the image evidence with read_file first — blind passing is forbidden."
                 )
                 return
-            if label == "Gate G4 pass":
+            if label == f"Gate {world_gate} pass":
                 wdir = ep_root / "qa" / "world"
                 has_cast = wdir.is_dir() and any(wdir.glob("cast_*"))
                 has_sets = wdir.is_dir() and any(wdir.glob("set_*"))
@@ -456,7 +486,7 @@ def _check_run_command(payload: dict) -> None:
                 read_sets = any("qa/world/set_" in p for p in seen_reads)
                 if (has_cast and not read_cast) or (has_sets and not read_sets):
                     _deny(
-                        "[RBV-GUARD H6] Blocked Gate G4 pass: transcript must prove read_file opened BOTH cast sheet(s) "
+                        f"[RBV-GUARD H6] Blocked Gate {world_gate} pass: transcript must prove read_file opened BOTH cast sheet(s) "
                         "(qa/world/cast_*.jpg) AND set lighting sheet(s) (qa/world/set_*.jpg)."
                     )
                     return

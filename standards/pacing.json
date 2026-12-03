@@ -4,16 +4,24 @@
       "duration_sec": [42.0, 128.0],
       "hook_max_sec": 3.0,
       "rule_bridge_max_sec": 12.0,
-      "shot_median_sec": [0.90, 2.00],
-      "shot_max_sec": 3.00,
+      "shot_median_sec": [0.90, 3.20],
+      "shot_max_sec": 8.00,
+      "action_shot_sec": [3.0, 6.5],
+      "reaction_insert_sec": [0.8, 1.9],
+      "pure_action_gap_sec": [1.5, 3.5],
+      "max_capture_drops": 10,
       "min_shots": 28
     },
     "flagship": {
       "duration_sec": [120.0, 175.0],
       "hook_max_sec": 3.0,
       "rule_bridge_max_sec": 15.0,
-      "shot_median_sec": [0.95, 2.20],
-      "shot_max_sec": 3.20,
+      "shot_median_sec": [0.95, 3.20],
+      "shot_max_sec": 8.00,
+      "action_shot_sec": [3.0, 6.5],
+      "reaction_insert_sec": [0.8, 1.9],
+      "pure_action_gap_sec": [1.5, 3.5],
+      "max_capture_drops": 10,
       "min_shots": 65
     }
   },

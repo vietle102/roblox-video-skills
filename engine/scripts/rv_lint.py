@@ -33,8 +33,19 @@ GATE_DEPS: dict[str, set[str]] = {
     "G6": {"G3", "G5"},
     "G7": {"G5", "G6"},
 }
+PICTURE_FIRST_GATE_DEPS: dict[str, set[str]] = {
+    "G1": set(),
+    "G2": {"G1"},
+    "G3": {"G2"},
+    "G4": {"G3"},
+    "G5": {"G4"},
+    "G6": {"G3", "G5"},
+    "G7": {"G3", "G6"},
+}
 USER_APPROVAL_GATES = {"G1", "G2", "G3", "G4"}
+PICTURE_FIRST_USER_APPROVAL_GATES = {"G1", "G2", "G4", "G5"}
 BLIND_REVIEW_GATES = {"G5"}
+PICTURE_FIRST_BLIND_REVIEW_GATES = {"G3"}
 ALLOWED_TTS_PROVIDERS = {"elevenlabs", "vieneu", "kokoro", "fish"}
 STAGE_DOMAIN = {
     "G1": "brief",
@@ -42,6 +53,15 @@ STAGE_DOMAIN = {
     "G3": "voice",
     "G4": "world",
     "G5": "shots",
+    "G6": "audio",
+    "G7": "deliver",
+}
+PICTURE_FIRST_STAGE_DOMAIN = {
+    "G1": "brief",
+    "G2": "world",
+    "G3": "shots",
+    "G4": "script",
+    "G5": "voice",
     "G6": "audio",
     "G7": "deliver",
 }
@@ -53,6 +73,28 @@ DOMAIN_REPORT_FILE = {
     "audio": "qa/audio_report.json",
     "deliver": "qa/deliver_report.json",
 }
+
+
+def get_pipeline_mode(ep_root: Path) -> str:
+    meta = load_ep_meta(ep_root)
+    raw = str(meta.get("pipeline_mode") or "voice_first").strip().lower().replace("-", "_")
+    return "picture_first" if raw == "picture_first" else "voice_first"
+
+
+def get_gate_deps(ep_root: Path) -> dict[str, set[str]]:
+    return PICTURE_FIRST_GATE_DEPS if get_pipeline_mode(ep_root) == "picture_first" else GATE_DEPS
+
+
+def get_stage_domain(ep_root: Path) -> dict[str, str]:
+    return PICTURE_FIRST_STAGE_DOMAIN if get_pipeline_mode(ep_root) == "picture_first" else STAGE_DOMAIN
+
+
+def get_user_approval_gates(ep_root: Path) -> set[str]:
+    return PICTURE_FIRST_USER_APPROVAL_GATES if get_pipeline_mode(ep_root) == "picture_first" else USER_APPROVAL_GATES
+
+
+def get_blind_review_gates(ep_root: Path) -> set[str]:
+    return PICTURE_FIRST_BLIND_REVIEW_GATES if get_pipeline_mode(ep_root) == "picture_first" else BLIND_REVIEW_GATES
 
 
 def sha256_file(path: Path) -> str:
@@ -331,11 +373,25 @@ def lint_voice(ep_root: Path) -> dict[str, Any]:
     if not (dur_min <= dur_sec <= dur_max):
         issues.append(_issue("VO-04", f"narration.wav duration {dur_sec:.2f}s outside track '{track_name}' corridor [{dur_min}, {dur_max}]s."))
 
+    sp = ep_root / "script.json"
+    pure_action_gaps: list[tuple[float, float]] = []
+    if sp.is_file():
+        try:
+            _sd = load_json(sp)
+            for pg in (_sd.get("pure_action_gaps") or []):
+                if isinstance(pg, dict) and pg.get("t0") is not None and pg.get("t1") is not None:
+                    pure_action_gaps.append((float(pg["t0"]), float(pg["t1"])))
+        except Exception:
+            pass
+
     max_gap_s = stds["pacing"]["speech"]["max_gap_ms"] / 1000.0
     worst_gap = 0.0
     for i in range(1, len(words)):
-        gap = float(words[i]["s"]) - float(words[i - 1]["e"])
-        if gap > worst_gap:
+        w_prev_e = float(words[i - 1]["e"])
+        w_cur_s = float(words[i]["s"])
+        gap = w_cur_s - w_prev_e
+        in_pure_action = any(w_prev_e >= (g0 - 0.35) and w_cur_s <= (g1 + 0.35) for g0, g1 in pure_action_gaps)
+        if not in_pure_action and gap > worst_gap:
             worst_gap = gap
         if float(words[i]["e"]) < float(words[i]["s"]):
             issues.append(_issue("VO-02", f"Word #{i} has end < start."))
@@ -348,7 +404,6 @@ def lint_voice(ep_root: Path) -> dict[str, Any]:
     if not (rate_bounds[0] <= wpm <= rate_bounds[1]):
         issues.append(_issue("VO-06", f"Measured speech pace {wpm:.1f} tokens/min outside corridor {rate_bounds}."))
 
-    sp = ep_root / "script.json"
     chunk_cfg = stds["voice"].get("elevenlabs_chunk_corridor") or {}
     tag_cfg = stds["voice"].get("elevenlabs_tag_hygiene") or {}
     if sp.is_file():
@@ -367,7 +422,8 @@ def lint_voice(ep_root: Path) -> dict[str, Any]:
             samp_json = ep_root / "gates" / "G3.sample.json"
             samp_mp3 = ep_root / "qa" / "voice_sample.mp3"
             man_json = ep_root / "qa" / "voice_blocks_manifest.json"
-            g3_execs = set(lint_logs(ep_root, "G3", "executor").get("executors") or [])
+            voice_gate = "G5" if get_pipeline_mode(ep_root) == "picture_first" else "G3"
+            g3_execs = set(lint_logs(ep_root, voice_gate, "executor").get("executors") or [])
 
             if not samp_mp3.is_file() or samp_mp3.stat().st_size < 128:
                 issues.append(_issue("VO-08", "Missing 1-sentence audition sample 'qa/voice_sample.mp3'."))
@@ -940,8 +996,11 @@ def lint_logs(ep_root: Path, stage: str, role_filter: str = "all") -> dict[str, 
                 if r in entries_by_role:
                     entries_by_role[r].append(rec)
 
+    blind_gates = get_blind_review_gates(ep_root)
+    stage_dom_map = get_stage_domain(ep_root)
+
     req_roles = ["executor"]
-    if stage in BLIND_REVIEW_GATES:
+    if stage in blind_gates:
         req_roles.append("reviewer")
     if role_filter != "all":
         req_roles = [role_filter]
@@ -982,13 +1041,13 @@ def lint_logs(ep_root: Path, stage: str, role_filter: str = "all") -> dict[str, 
             elif sha256_file(fp_in) != recorded_in_sha:
                 issues.append(_issue("LG-07", f"Logged input file '{in_rel}' changed after '{r}' inspected it (stale input SHA!)."))
 
-    dom = STAGE_DOMAIN.get(stage)
+    dom = stage_dom_map.get(stage)
     if dom and dom in DOMAIN_REPORT_FILE and role_filter in ("all", "executor"):
         rp = ep_root / DOMAIN_REPORT_FILE[dom]
         if not rp.is_file() or not load_json(rp).get("ok"):
             issues.append(_issue("LG-05", f"Domain CI report '{DOMAIN_REPORT_FILE[dom]}' is missing or failing for {stage}."))
 
-    if stage in BLIND_REVIEW_GATES and role_filter in ("all", "reviewer"):
+    if stage in blind_gates and role_filter in ("all", "reviewer"):
         overlap = exec_actors & rev_actors
         if overlap:
             issues.append(_issue("LG-08", f"Separation-of-duties violation: actor(s) {sorted(overlap)} acted as BOTH executor and reviewer on {stage}!"))
@@ -1025,7 +1084,10 @@ def lint_logs(ep_root: Path, stage: str, role_filter: str = "all") -> dict[str, 
 def check_gate(ep_root: Path, gate: str, for_pass: bool = False, orchestrator_id: str = "") -> dict[str, Any]:
     gate = gate.upper()
     issues: list[dict[str, str]] = []
-    if gate not in GATE_DEPS:
+    gate_deps = get_gate_deps(ep_root)
+    stage_dom = get_stage_domain(ep_root)
+    user_gates = get_user_approval_gates(ep_root)
+    if gate not in gate_deps:
         issues.append(_issue("LG-10", f"Unknown gate '{gate}'."))
         return {"gate": gate, "ok": False, "issues": issues}
 
@@ -1037,11 +1099,11 @@ def check_gate(ep_root: Path, gate: str, for_pass: bool = False, orchestrator_id
                 r = json.loads(ln)
                 if r.get("status") == "pass":
                     passed.add(str(r.get("gate")).upper())
-    missing_deps = sorted(GATE_DEPS[gate] - passed)
+    missing_deps = sorted(gate_deps[gate] - passed)
     if missing_deps:
         issues.append(_issue("LG-10", f"Cannot pass {gate} before upstream gate(s) {missing_deps} pass."))
 
-    dom = STAGE_DOMAIN[gate]
+    dom = stage_dom[gate]
     dom_fn = {
         "brief": lint_brief,
         "script": lint_script,
@@ -1065,7 +1127,7 @@ def check_gate(ep_root: Path, gate: str, for_pass: bool = False, orchestrator_id
         issues.append(_issue("LG-11", f"Missing orchestrator sign-off file 'gates/{gate}.review.md'."))
     else:
         md_txt = rev_md.read_text(encoding="utf-8-sig")
-        if gate in USER_APPROVAL_GATES:
+        if gate in user_gates:
             m_q = re.search(r"user_quote:\s*[\"'](.+?)[\"']", md_txt)
             if not m_q or len(m_q.group(1).strip()) < 2:
                 issues.append(_issue("LG-11", f"Gate {gate} requires user approval: record verbatim user_quote: \"...\" in gates/{gate}.review.md."))

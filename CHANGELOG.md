@@ -1,5 +1,16 @@
 # Changelog
 
+## `v2.1.0` (2026-12-03)
+- **Picture-First Action Pipeline (`--mode picture-first` default in `tools/new_episode.py`; legacy `--mode voice-first` 100% preserved):**
+  - Gate order `G1 Brief -> G2 World/Cast -> G3 Full-Speed Animation & Capture (Blind Review) -> G4 Picture-Fitted Script & [tags] -> G5 Credit-Safe ElevenLabs Voice -> G6 Audio/Captions -> G7 Final Master`.
+  - Eliminates artificial slow-mo caused by stretching fast combat across long narration lines: build & capture 100% physical-speed animation at `0` credits FIRST, then let the LLM trim narration cleanly to captured scene timecodes (`~4.3` VN words/s @ `1.15x`), with intentional **`1.5–3.5s` Pure-Action No-VO Beats (`pure_action_gaps`)** exempted from `VO-05`.
+- **Mode-Aware Anti-Bypass Guard (`hooks/rv_guard.py`) & Linter (`engine/scripts/rv_lint.py`):**
+  - `H3`, `H6`, `H7`, `GATE_DEPS`, `STAGE_DOMAIN`, `USER_APPROVAL_GATES`, and `BLIND_REVIEW_GATES` automatically adapt to `.rbv_episode.json`'s `pipeline_mode` (`picture_first` vs `voice_first`).
+- **Zero-Chin-Crease `VisualHead` (`engine/roblox/RigAndFaceKit.luau`):**
+  - `ensureClassicCylindricalHead` strips R15 Dynamic Head `FaceControls`/decals/textures, hides the native `MeshPart Head` (`Transparency = 1`, keeping all 15 `Motor6D`s intact), and welds a 100% smooth classic cylindrical `VisualHead` (`SpecialMesh Head`, `Scale = 1.25`).
+- **Action-Driven Dài–Ngắn & Full-Speed Combat Standards (`standards/pacing.json`, `rules/AGENTS.md`, `SKILL.md`):**
+  - Raised `shot_max_sec` to `8.0s` (`action_shot_sec: [3.0, 6.5]`, `reaction_insert_sec: [0.8, 1.9]`, `max_capture_drops: 10`), codified **Multi-Angle Tension Cuts**, **Continuity Lock**, `0.18–0.22s` `150°` whip-fast sword swings synced `0.00s` to VFX/hitstop, and **Dense 72-frame + `10–12 FPS` motion-arc QA**.
+
 ## `v2.0.0` (2026-12-02)
 - **Pre-Roll Cinema Camera v2.0 (`Camera90DegDirector.client.luau`):**
   - Added calibrated 90°-rolled 35mm cinema lens FOV table (`LENS_FOV_90`: `18mm..120mm`, `lensToFov90`, `lensMm` support) and `dofNear` (`NearIntensity`) foreground parallax bokeh.

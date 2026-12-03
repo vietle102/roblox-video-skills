@@ -1,9 +1,9 @@
 {
   "name": "roblox-video-skills",
   "displayName": "Roblox Video Skills",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "logo": "assets/logo.svg",
-  "description": "Single-command (/roblox-video) Voice-First anti-bypass 7-gate suite for viral 9:16 Roblox Studio story shorts ('In This Town / O Thi Tran Nay') — credit-safe ElevenLabs [tag] preview, 1-sentence sample approval & per-block cached recording (H7, SC-11, VO-08), @Gneef Future lighting, 90-degree 60fps capture, and PreToolUse hooks.",
+  "description": "Single-command (/roblox-video) Picture-First Action 7-gate suite (with legacy Voice-First support) for viral 9:16 Roblox Studio story shorts ('In This Town / O Thi Tran Nay') — full-speed Seamless R15 combat & VisualHead zero-chin-crease, Action-Driven Dai-Ngan & Multi-Angle cuts, Pure-Action no-VO beats, LLM picture-fitted credit-safe ElevenLabs [tags] & 1-sentence sample approval (H7, SC-11, VO-08), @Gneef Future lighting, 90-degree 60fps capture, and PreToolUse hooks.",
   "suggestedPrompts": [
     "/roblox-video Tạo 1 tập phim Roblox Short tiếng Việt mới và gợi ý 5 ý tưởng 'Ở Thị Trấn Này...'",
     "/roblox-video Xuất bảng xem trước các đoạn kịch bản và [tags] ElevenLabs ở 0 credit để mình duyệt",

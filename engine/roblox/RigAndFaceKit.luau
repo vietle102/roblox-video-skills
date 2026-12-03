@@ -84,14 +84,55 @@ function Kit.ensureClassicCylindricalHead(rig: Model): BasePart?
 		end)
 	end
 
-	-- On R15 with BodyTypeScale=0, the native MeshPart Head is already cylindrical and keeps Neck Motor6D & HairAccessory welds 100% intact.
-	-- Destroying Head on a live Humanoid triggers death/BreakJoints unless disabled, so keep native R15 MeshPart Head intact!
+	-- On R15 with BodyTypeScale=0, native MeshPart Head often carries a Dynamic Head 3D mouth/chin crease (`FaceControls`).
+	-- Destroying Head breaks Neck Motor6D & kills Humanoid, so keep native R15 Head invisible (`Transparency = 1`) and weld a
+	-- 100% smooth classic cylindrical `VisualHead` (`SpecialMesh` Head, Scale 1.25) for zero chin crease & exact LiveFaceRig curve!
 	if head:IsA("MeshPart") then
 		for _, d in ipairs(head:GetChildren()) do
-			if d:IsA("Decal") then
-				d.Transparency = 1
+			if d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance") or d:IsA("FaceControls") then
+				d:Destroy()
 			end
 		end
+		pcall(function()
+			head.TextureID = ""
+		end)
+		local oldVis = head:FindFirstChild("VisualHead")
+		if oldVis then
+			oldVis:Destroy()
+		end
+		head.Transparency = 1
+		head.CastShadow = false
+
+		local vHead = Instance.new("Part")
+		vHead.Name = "VisualHead"
+		vHead.Size = Vector3.new(2, 1, 1)
+		vHead.Color = head.Color
+		vHead.Material = Enum.Material.SmoothPlastic
+		vHead.TopSurface = Enum.SurfaceType.Smooth
+		vHead.BottomSurface = Enum.SurfaceType.Smooth
+		vHead.CanCollide = false
+		vHead.CanQuery = false
+		vHead.CanTouch = false
+		vHead.Massless = true
+		vHead.CastShadow = true
+		vHead.Anchored = false
+		vHead.CFrame = head.CFrame
+		vHead.Parent = head
+
+		local sm = Instance.new("SpecialMesh")
+		sm.MeshType = Enum.MeshType.Head
+		sm.Scale = Vector3.new(1.25, 1.25, 1.25)
+		sm.Parent = vHead
+
+		local w = Instance.new("Weld")
+		w.Name = "VisualHeadWeld"
+		w.Part0 = head
+		w.Part1 = vHead
+		w.C0 = CFrame.new()
+		w.C1 = CFrame.new()
+		w.Parent = vHead
+
+		rig:SetAttribute("RigScale", 1.0)
 		return head
 	end
 
