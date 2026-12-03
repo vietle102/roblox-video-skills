@@ -1,12 +1,24 @@
-# Gate `G5` Playbook — Pre-Roll Cinema Camera v2.0, CombatAnimEngine (`R15`/`R6`), `90°` Roll & Blind QA (`v2.0.0`)
+# Gate `G3` (`picture-first`) / `G5` (`voice-first`) Playbook — Full-Speed Action, Real `KeyframeSequence` Sourcing, `90°` Roll & Blind QA (`v2.1.0`)
 
-Unlocks ONLY after BOTH `G3` (voice) and `G4` (world) pass (`H3`). Read `standards/pacing.json`, `standards/lighting_and_camera.json`, `engine/roblox/ActionPoseEngine.luau`, `engine/roblox/LiveFaceRig.luau`, `engine/roblox/CombatVFXKit.luau`, and `engine/roblox/Camera90DegDirector.client.luau` first.
+Unlocks after World/Cast (`G2` in `picture-first`, or `G3` + `G4` in legacy `voice-first`, `H3`). Read `standards/pacing.json`, `standards/lighting_and_camera.json`, `engine/roblox/ActionPoseEngine.luau`, `engine/roblox/LiveFaceRig.luau`, `engine/roblox/CombatVFXKit.luau`, and `engine/roblox/Camera90DegDirector.client.luau` first.
 
 ---
 
-## 1. Word-Locked `shots.json` Corridors & Pre-Roll Cinema Camera v2.0 (`SH-01..SH-15`)
-Anchor every cut and action to `words.json` timestamps (`0` gaps `> 40ms`, `SH-04`):
-- **Shot Count & Cadence (`SH-01`, `SH-03`):** Meet track `min_shots`; every shot `> 0.25s`, median shot `0.95–2.20s` (`0.90–2.00s` sprint), max `<= 3.20s` (`<= 3.00s` sprint).
+## 0. Real `KeyframeSequence` Animation Sourcing (Prefer Real Clips Over Hand-Typed Combat Angles!)
+Before hand-coding complex combat joint Euler angles (`raF`/`raY`/`wYaw`), **ALWAYS prioritize real `KeyframeSequence` clips** scrubbed upload-free via `ActionPoseEngine.registerClip(clip)` + `ActionPoseEngine.evalAnimationClip(rec, clip, localT, { directSample = true })` (never steal private `AnimationId`s from other games — Roblox blocks cross-owner `AnimationId` playback):
+1. **Creator Store Free `KeyframeSequence` Packs (`Roblox_Studio` MCP `search_asset` -> `insert_asset`):**
+   - Search Creator Store for community-shared combat/sword/punch/dash/knockback models containing raw `KeyframeSequence` instances (typically inside `AnimSaves`), strip any scripts via `RigAndFaceKit.sanitizeCreatorStoreModel` (`WD-07`), and feed the `KeyframeSequence` directly into `ActionPoseEngine.evalAnimationClip` (zero cloud upload required!).
+2. **Roblox Studio MCP Built-In AI `generate_animation`:**
+   - Call `Roblox_Studio.generate_animation` directly from MCP with a clear R15 action prompt (e.g. two-handed sword horizontal slash, heavy gut punch, wall-slam knockback, acrobatic dodge) to generate native R15 `KeyframeSequence` clips on the spot, then scrub deterministically under `FilmTimeScale` with `ActionPoseEngine.evalAnimationClip`.
+3. **Mixamo Free Motion-Capture (`.fbx` -> R15 Studio Import):**
+   - When the user provides or requests AAA mocap combat/parkour moves, download free `.fbx` clips from Adobe Mixamo and import into an R15 rig in Roblox Studio (`Animation Editor -> Import -> From FBX Animation`) to save reusable `KeyframeSequence` clips under `ReplicatedStorage.AnimLibrary`.
+4. **Hybrid Layering:** Combine real `KeyframeSequence` clips (`spec.clip`) with `ActionPoseEngine` procedural overlays (`lookAtWorldPos`, `hitstops`, `evalBallisticArc`, `solveTwoBoneIK`, `LiveFaceRig.evalFaceAtTime`) and **0.00s exact VFX sync** (`slashArc`, `ImpactFrame`, `slimeDeflect`)!
+
+---
+
+## 1. Action-Driven Dài–Ngắn `shots.json` Corridors & Pre-Roll Cinema Camera v2.1 (`SH-01..SH-15`)
+In `picture-first` mode (`v2.1.0` default), choreograph at **100% real physical speed** (`0` gaps `> 40ms`, `SH-04`) — NEVER stretch a `1.5s` fight move into artificial slow-mo to fill a long narration line!
+- **Shot Count & Dài–Ngắn Cadence (`SH-01`, `SH-03`):** Meet track `min_shots`; every shot `> 0.25s`, median `0.90–3.20s`, max `<= 8.00s`. Use **Long Action Shots (`3.0–6.5s`)** for continuous combat chains, **Short Reaction/Insert Cuts (`0.8–1.9s`)** strictly for facial reactions/inserts, **Multi-Angle Tension Cuts** (Jackie Chan angle shifts) instead of slow-mo, and **Pure-Action No-VO Beats (`1.5–3.5s`)** where SFX + Impact Frames + music carry peak action!
 - **`90°` Vertical Roll (`SH-02`):** Set `"roll_90_deg": true` (`CFrame.lookAt(pos, lookAt) * CFrame.Angles(0, 0, math.rad(90 + dutch))`) so the Playtest viewport records native `1080x1920` detail sideways. All camera translations/rotations/shakes are evaluated in upright space **strictly BEFORE** applying the `90°` roll!
 - **Calibrated 35mm Cinema Lens Table & Eye-Level Framing (`SH-05`, `SH-06`, `SH-10`, `SH-15`):**
   - Base shots use `FOV 52–70°`, `cam_height_studs 3.2–12.5`, and `player_cam_pitch_deg -28°..+8°`; `insert` prop shots use `FOV 35–45°`; `close`/`extreme` use `FOV 32–46°` (`12–45%` of shots, `SH-10`). Shoot dialogue, portraits, emotional reactions, and close interaction at **eye-level (`3.4–4.8` studs, `-28°..+8°` pitch)** facing the character front/3/4; reserve elevated `6.5–9.0` stud cameras strictly for wide establishing shots (`>= 12` studs horizontal standoff to avoid ceiling CCTV angles).

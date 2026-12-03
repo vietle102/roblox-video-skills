@@ -1,6 +1,10 @@
-# Gate `G4` Playbook — Studio World, Seamless R15/R6 Cast, `CombatVFXKit` & `@Gneef` `Future` Lighting (`v2.0.0`)
+# Gate `G2` (`picture-first`) / `G4` (`voice-first`) Playbook — Studio World, AI 3D Assets, Seamless R15 (`VisualHead`) & `@Gneef` `Future` Lighting (`v2.1.0`)
 
-Unlocks **ONLY after Gate `G3` (ElevenLabs Voice & Master-Clock `words.json`) passes** (`H3`). Read `standards/lighting_and_camera.json`, `engine/roblox/GneefFutureLighting.luau`, `engine/roblox/CombatVFXKit.luau`, `engine/roblox/ActionPoseEngine.luau`, `engine/roblox/LiveFaceRig.luau`, and `engine/roblox/RigAndFaceKit.luau` first.
+Unlocks after `G1` Brief (`picture-first`) or `G3` Voice (`voice-first`, `H3`). Read `standards/lighting_and_camera.json`, `engine/roblox/GneefFutureLighting.luau`, `engine/roblox/CombatVFXKit.luau`, `engine/roblox/ActionPoseEngine.luau`, `engine/roblox/LiveFaceRig.luau`, and `engine/roblox/RigAndFaceKit.luau` first.
+
+### Studio MCP AI & Creator Store World-Building Boost (`WD-07` Safe)
+- Beyond procedural Luau architecture, actively leverage **`Roblox_Studio` MCP's built-in 3D generation & asset tools** (`search_asset` / `insert_asset` sanitized via `RigAndFaceKit.sanitizeCreatorStoreModel`, plus `generate_mesh`, `generate_scene`, `generate_texture`, `generate_material`) to give hero props, medieval/fantasy dungeons, weapons, and environmental architecture real sculpted mesh silhouettes & PBR detail!
+- On R15 characters, `RigAndFaceKit.ensureClassicCylindricalHead` automatically hides the native R15 Dynamic Head `MeshPart` (`FaceControls` chin crease) and welds a smooth classic cylindrical **`VisualHead`** (`SpecialMesh Head`, `Scale = 1.25`) while keeping all 15 `Motor6D`s intact.
 
 ---
 
