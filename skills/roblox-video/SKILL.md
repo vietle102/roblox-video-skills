@@ -16,8 +16,8 @@ One single skill drives the entire episode from blank folder to finished `1080x1
    ```
    - `--mode picture-first` (**v2.1.0 Default**): `G1 Brief -> G2 World/Cast -> G3 Full-Speed Animation & Capture -> G4 Picture-Fitted Script & [tags] -> G5 ElevenLabs Voice -> G6 Audio/Captions -> G7 Final Master`. Build & capture 100% real-speed animation FIRST (`0` credits!), then fit Vietnamese/English narration cleanly to exact captured scene durations (`~4.3` VN words/s @ `1.15x`) with intentional `1.5–3.5s` **Pure-Action No-VO Beats (`pure_action_gaps`)**!
    - `--mode voice-first` (Legacy): `G1 Brief -> G2 Script -> G3 Voice -> G4 World -> G5 Shots -> G6 Audio -> G7 Final`.
-   - `--track sprint`: `42–128s` fast rule-twist short (`>= 28` shots, `4–12` `tts_blocks`).
-   - `--track flagship`: `120–175s` Wave-3 narrative short (`>= 65` shots, `8–24` `tts_blocks`).
+   - `--track sprint`: `42–128s` fast rule-twist short (`>= 12` shots, flexible `0.8–18s` per shot, `4–12` `tts_blocks`).
+   - `--track flagship`: `120–175s` Wave-3 narrative short (`>= 24` shots, flexible `0.8–18s` per shot, `8–24` `tts_blocks`).
 2. **If `.rbv_episode.json` already exists** -> check toolchain readiness and live gate state:
    ```bash
    python scripts/rv_cli.py doctor --stage <G> --json
@@ -29,7 +29,7 @@ One single skill drives the entire episode from blank folder to finished `1080x1
 
 ## 2. TOP RULES: Full-Speed Action Craft + ElevenLabs Credit Protection (`H3`, `H7`, `SC-11`, `VO-07`, `VO-08`)
 1. **Zero Artificial Slow-Mo & Action-Driven Dài–Ngắn Cutting:**
-   - **Long Action Shots (`3.0–6.5s`):** Keep continuous combat combos, sword swings (`0.18–0.22s` whip-fast `150°` arcs with `raY`/`wYaw`/`tY` synced `0.00s` to `slashArc`/`Hitstop`/`slimeDeflect`), punches, and escapes in fluid full-speed shots (`>= 3.2–4.3` studs actor spacing, **Continuity Lock** so `evalPathLocomotion` never turns an actor's back on `spec.lookAt`).
+   - **Long Action / 1-Take Shots (`3.0–18.0s`):** NEVER cut mechanically on a fixed `1.7s` timer! Keep continuous combat combos, sword swings (`0.18–0.22s` whip-fast `150°` arcs with `raY`/`wYaw`/`tY` synced `0.00s` to `slashArc`/`Hitstop`/`slimeDeflect`), punches, chases, and reveals as long as needed (`>= 3.2–4.3` studs actor spacing, **Continuity Lock** so `evalPathLocomotion` never turns an actor's back on `spec.lookAt`).
    - **Short Reaction/Insert Cuts (`0.8–1.9s`) & Multi-Angle Tension Cuts:** Cut fast ONLY on facial reactions, inserts, and Jackie Chan angle shifts to hold tension at 100% physical speed.
    - **Pure-Action No-VO Beats (`1.5–3.5s`):** Leave declared `pure_action_gaps` in `script.json` during peak fights so SFX + Impact Frames + music carry the beat without voiceover (exempt from `VO-05`).
    - **Zero-Chin-Crease `VisualHead` & `<= 10` Drops Guard:** `RigAndFaceKit.ensureClassicCylindricalHead` automatically hides R15 Dynamic Head `FaceControls` and welds a smooth `VisualHead` cylinder. Re-capture any Studio take with `> 10` frame drops, and verify with **Dense 72-frame audit sheets** + **`10–12 FPS` motion-arc strips**.
