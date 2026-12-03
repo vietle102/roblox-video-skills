@@ -1,5 +1,11 @@
 # Changelog
 
+## `v2.3.0` (2026-12-03)
+- **Lightweight 3D World & Environment Craft Playbook (`skills/roblox-video/references/world-environment-craft.md`):**
+  - Distilled and unified the highest-signal lightweight map-building rules from `EL4CTEO/roblox-skills` (`roblox-world-building`, `roblox-performance`), `arjun988/blender-skills` (`environment-artist`, `set-dressing`, MIT), and `AshExplained/roblox-skills` (`roblox-world-level-design`), tuned specifically for **self-built procedural Luau worlds** holding rock-solid `60 FPS` (`<= 1,500` Parts).
+  - Codifies the **3-Ring Lightweight Open-World Architecture** (Ring 1 Hero Stage `0–80` studs, Ring 2 Midground World `80–200` studs, Ring 3 Horizon Silhouette `200–450` studs + `Atmosphere`/`Clouds`), **`GeometryService:SubtractAsync` organic hollow carving** (hollow trees, arches, caves), **Cluster Method set dressing** (3–7 meaningful props per beat, zero uniform clutter), **Landmarks & Camera Corridor Sightlines**, and a hard **60 FPS Performance Hygiene Checklist** (`CastShadow = false` on foliage/decor, parent-last instancing, dynamic state-toggle folders).
+  - Wired into `SKILL.md`, `references/g4-world-cast-and-lighting.md`, and `rules/AGENTS.md` (progressive disclosure: loads ONLY at `G2`/`G4` World Gate).
+
 ## `v2.2.0` (2026-12-03)
 - **Unified 3D Cinematography & Shot Direction Playbook (`skills/roblox-video/references/cinematography-director.md`):**
   - Synthesized the highest-signal, zero-bloat filmmaking rules from `AustinZ21/cinematic-skills` (`shot-director`, MIT), `smixs/visual-skills` (`dramaturgy.md`, CC BY 4.0), `wuwangzhang1216/DirectorSKILL` (`blocking-and-staging.md`), and `arjun988/blender-skills` (`camera-cinematography`, MIT) and mapped every rule 1-to-1 onto Roblox 9:16 3D production.

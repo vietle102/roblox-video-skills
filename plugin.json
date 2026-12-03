@@ -1,9 +1,9 @@
 {
   "name": "roblox-video-skills",
   "displayName": "Roblox Video Skills",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "logo": "assets/logo.svg",
-  "description": "Single-command (/roblox-video) Picture-First Action 7-gate suite (with legacy Voice-First support) for viral 9:16 Roblox Studio story shorts ('In This Town / O Thi Tran Nay') — 3D Cinematography Director playbook & 11-archetype Camera90DegDirector (combat_one_shot + lateralDriftStuds, impact_lens_rush, ground_skim, attachToPart), real KeyframeSequence sourcing, flexible 0.8-18s Dai-Ngan pacing, VisualHead zero-chin-crease, credit-safe ElevenLabs [tags] & 1-sentence sample approval (H7, SC-11, VO-08), @Gneef Future lighting, 90-degree 60fps capture, and PreToolUse hooks.",
+  "description": "Single-command (/roblox-video) Picture-First Action 7-gate suite (with legacy Voice-First support) for viral 9:16 Roblox Studio story shorts ('In This Town / O Thi Tran Nay') — Lightweight 3-Ring World Craft playbook (GeometryService carving, Cluster Method, 60fps budget), 3D Cinematography Director playbook & 11-archetype Camera90DegDirector (combat_one_shot + lateralDriftStuds, impact_lens_rush, ground_skim, attachToPart), real KeyframeSequence sourcing, flexible 0.8-18s Dai-Ngan pacing, VisualHead zero-chin-crease, credit-safe ElevenLabs [tags] & 1-sentence sample approval (H7, SC-11, VO-08), @Gneef Future lighting, 90-degree 60fps capture, and PreToolUse hooks.",
   "suggestedPrompts": [
     "/roblox-video Tạo 1 tập phim Roblox Short tiếng Việt mới và gợi ý 5 ý tưởng 'Ở Thị Trấn Này...'",
     "/roblox-video Xuất bảng xem trước các đoạn kịch bản và [tags] ElevenLabs ở 0 credit để mình duyệt",

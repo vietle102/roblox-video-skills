@@ -1,4 +1,4 @@
-# Roblox Video Skills (`roblox-video-skills` · v2.2.0) — Mandatory Non-Bypass Rules
+# Roblox Video Skills (`roblox-video-skills` · v2.3.0) — Mandatory Non-Bypass Rules
 
 Applies to every primary agent, subagent, and swarm worker whenever working on a 9:16 Roblox Studio story-video episode (`"In This Town..."` / `"Ở Thị Trấn Này..."`) or any folder containing `.rbv_episode.json` or `.rbv_suite.json`.
 
@@ -19,7 +19,7 @@ Applies to every primary agent, subagent, and swarm worker whenever working on a
 1. **Always load the unified master skill `roblox-video`** (`skills/roblox-video/SKILL.md`), then read only the active gate's playbook under `skills/roblox-video/references/`:
    - Brief / Script & `tts_blocks`: `references/g1-g2-script-and-blocks.md`
    - ElevenLabs Voice: `references/g3-elevenlabs-playbook.md`
-   - World, Cast (`VisualHead` zero-chin-crease) & `@Gneef` Lighting: `references/g4-world-cast-and-lighting.md`
+   - World, Lightweight 3-Ring Maps (`world-environment-craft.md`), Cast (`VisualHead` zero-chin-crease) & `@Gneef` Lighting: `references/g4-world-cast-and-lighting.md` + `references/world-environment-craft.md`
    - Full-Speed Direction, 3D Cinematography (`cinematography-director.md`), Dài–Ngắn Cuts & `90°` Capture: `references/g5-direction-and-90deg-capture.md` + `references/cinematography-director.md`
    - Audio, Captions & Delivery (`G6`–`G7`): `references/g6-g7-audio-captions-delivery.md`
 2. **Scaffold new episodes** with `python <suite>/tools/new_episode.py <dest> --track sprint|flagship --lang vi|en [--mode picture-first|voice-first]` (defaults to `--mode picture-first`) and read exact numeric corridors from `standards/*.json`.

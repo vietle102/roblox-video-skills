@@ -1,9 +1,10 @@
-# Gate `G2` (`picture-first`) / `G4` (`voice-first`) Playbook — Studio World, AI 3D Assets, Seamless R15 (`VisualHead`) & `@Gneef` `Future` Lighting (`v2.1.0`)
+# Gate `G2` (`picture-first`) / `G4` (`voice-first`) Playbook — Studio World, Lightweight 3-Ring Maps, Seamless R15 (`VisualHead`) & `@Gneef` `Future` Lighting (`v2.3.0`)
 
-Unlocks after `G1` Brief (`picture-first`) or `G3` Voice (`voice-first`, `H3`). Read `standards/lighting_and_camera.json`, `engine/roblox/GneefFutureLighting.luau`, `engine/roblox/CombatVFXKit.luau`, `engine/roblox/ActionPoseEngine.luau`, `engine/roblox/LiveFaceRig.luau`, and `engine/roblox/RigAndFaceKit.luau` first.
+Unlocks after `G1` Brief (`picture-first`) or `G3` Voice (`voice-first`, `H3`). Read `references/world-environment-craft.md` (mandatory 3-Ring Lightweight Open-World architecture, `GeometryService` carving, Cluster Method set dressing, Landmarks/Sightlines & 60 FPS budget), `standards/lighting_and_camera.json`, `engine/roblox/GneefFutureLighting.luau`, `engine/roblox/CombatVFXKit.luau`, `engine/roblox/ActionPoseEngine.luau`, `engine/roblox/LiveFaceRig.luau`, and `engine/roblox/RigAndFaceKit.luau` first.
 
-### Studio MCP AI & Creator Store World-Building Boost (`WD-07` Safe)
-- Beyond procedural Luau architecture, actively leverage **`Roblox_Studio` MCP's built-in 3D generation & asset tools** (`search_asset` / `insert_asset` sanitized via `RigAndFaceKit.sanitizeCreatorStoreModel`, plus `generate_mesh`, `generate_scene`, `generate_texture`, `generate_material`) to give hero props, medieval/fantasy dungeons, weapons, and environmental architecture real sculpted mesh silhouettes & PBR detail!
+### Self-Built Lightweight World Craft First + Optional Studio MCP Boost (`WD-07` Safe)
+- **Prefer clean, self-built procedural Luau worlds** following `references/world-environment-craft.md` (3-Ring Open World, `<= 1,500` Parts, `GeometryService:SubtractAsync` hollow carving, `CastShadow = false` on foliage/decor, Cluster Method props) so every doorway, window, path, and landmark fits the script 100% while holding rock-solid `60 FPS`!
+- Use `Roblox_Studio` MCP's `generate_procedural_model`, `generate_material`, `generate_mesh` (`<= 3000` tris on 1–3 focal organic pieces), or `search_asset` / `insert_asset` (always sanitized via `RigAndFaceKit.sanitizeCreatorStoreModel`, `WD-07`) **selectively** — never drop heavy unoptimized megamaps that tank FPS or clash with story blocking.
 - On R15 characters, `RigAndFaceKit.ensureClassicCylindricalHead` automatically hides the native R15 Dynamic Head `MeshPart` (`FaceControls` chin crease) and welds a smooth classic cylindrical **`VisualHead`** (`SpecialMesh Head`, `Scale = 1.25`) while keeping all 15 `Motor6D`s intact.
 
 ---
